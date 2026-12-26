@@ -600,6 +600,8 @@ def run(args: argparse.Namespace) -> str:
             # Firefox and its helpers need more than the other tests have.
             megabytes=6144,
         )
+        # QEMU ends when the computer turns off.
+        command.remove("-no-shutdown")
         command[command.index("-serial") + 1] = "stdio"
         recording = directory / "sound.wav"
         place = command.index("-audiodev") + 1
