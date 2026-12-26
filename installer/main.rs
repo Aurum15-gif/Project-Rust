@@ -75,6 +75,8 @@ fn copy(disk: &mut File, system: &str, place: partitions::Partition) -> Result<(
         }
         disk.write_all(&part)?;
         if done % (PART << 8) == 0 {
+            // Otherwise the disk would store all of it at the end, without any news.
+            disk.sync_all()?;
             println!("Copied {} MB", done >> 20);
         }
     }

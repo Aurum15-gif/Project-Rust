@@ -79,6 +79,8 @@ with the disk, as in most tests.
 The old table is erased first and the new one written last. A disk on which this was interrupted has none.
 In between, `zcat` unpacks the file system to its partition, and `resize2fs` lets it grow to the end. It leaves the new
 tables of inodes as they are, with what the disk held before: the kernel clears each place when a file first needs it.
+After each 256 MB the installer waits until the disk has stored them. The kernel gives this disk about two minutes for
+an answer.
 The stick keeps the system compressed, because the loader reads all of `DISK.IMG` into memory and FAT32 has
 no files of 4 GiB or more. The firmware's list of systems is not changed. It finds the loader at the place where it looks
 for one on any disk.
