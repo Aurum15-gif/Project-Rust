@@ -419,12 +419,27 @@ jobs:
         timeout-minutes: 15
         run: python3 tools/qemu_system_test.py
 
+      - name: Start the same system from a USB stick
+        timeout-minutes: 10
+        run: |
+          make desktop-stick
+          python3 tools/qemu_system_test.py --stick build/desktop-stick --serial-log build/system-test-stick.serial.log
+
+      # To try it on the PC. It has only free software, and nothing that belongs to a person.
+      - name: Hand out the files for the USB stick
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-stick
+          path: build/desktop-stick
+          retention-days: 14
+
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: system-logs
-          path: build/system-test.*
+          path: build/system-test*
           if-no-files-found: ignore
           retention-days: 1
 

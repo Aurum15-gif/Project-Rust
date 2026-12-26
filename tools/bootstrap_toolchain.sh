@@ -34,6 +34,7 @@ if [[ "${BOOTSTRAP_IGNORE_INSTALLED:-0}" != 1 ]] \
     && command -v python3 >/dev/null 2>&1 \
     && command -v debugfs >/dev/null 2>&1 \
     && command -v e2fsck >/dev/null 2>&1 \
+    && command -v mcopy >/dev/null 2>&1 \
     && { [[ "$INCLUDE_GRAPHICS" != 1 ]] || command -v Xvfb >/dev/null 2>&1; } \
     && { [[ "$INCLUDE_DEBIAN_FIXTURE" != 1 ]] || { command -v mmdebstrap >/dev/null 2>&1 && command -v unzip >/dev/null 2>&1 && [[ -r /usr/share/keyrings/debian-archive-keyring.gpg ]]; }; } \
     && PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tools/check_environment.py" --require-build --require-vm >/dev/null 2>&1; then
@@ -46,7 +47,7 @@ if [[ ! -r /etc/debian_version ]] || ! command -v apt-get >/dev/null 2>&1; then
     exit 2
 fi
 
-PACKAGES=(make qemu-system-x86 ovmf python3 e2fsprogs)
+PACKAGES=(make qemu-system-x86 ovmf python3 e2fsprogs mtools)
 if [[ "$INCLUDE_DEBIAN_FIXTURE" == 1 ]]; then
     PACKAGES+=(mmdebstrap debian-archive-keyring unzip)
 fi
