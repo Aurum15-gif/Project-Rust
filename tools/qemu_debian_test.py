@@ -892,24 +892,28 @@ def run(args: argparse.Namespace) -> str:
                     # The mouse is still at the first button. "Turn off" is in the last row of the
                     # launcher, which closes the open windows. Debian's own programs do the rest.
                     start = time.monotonic()
-                    for order in ("mouse_button 1", "mouse_button 0", "mouse_move 40 -84", "mouse_button 1", "mouse_button 0"):
+                    for order in ("mouse_button 1", "mouse_button 0", "mouse_move 40 -84", "mouse_button 1"):
                         tell_qemu(monitor, order)
                         time.sleep(0.5)
-                    ending = bytearray()
-                    # QEMU ends with the computer.
-                    while process.poll() is None and time.monotonic() < start + 120:
+                    # QEMU ends with the computer, which can take less than a second. What the
+                    # computer said last is still there then.
+                    ending, open_still = bytearray(), True
+                    while open_still and time.monotonic() < start + 120:
                         if selector.select(1):
                             data = os.read(process.stdout.fileno(), 65536)
                             serial.write(data)
                             serial.flush()
                             ending += data
-                    if process.poll() is None or b"Project Rust: turning the computer off" not in ending:
+                            open_still = bool(data)
+                    if open_still or b"Project Rust: turning the computer off" not in ending:
                         print("The computer does not turn off")
-                        if process.poll() is None:
+                        if open_still:
                             args.serial_log.with_suffix(".screen.ppm").write_bytes(take_picture(monitor, directory / "screen.ppm"))
                             show_window_log()
                         return "NOT_TURNED_OFF"
                     print(f"The computer turned off after {time.monotonic() - start:.1f} s")
+                    # It writes the end of the recording.
+                    process.wait(10)
                 # QEMU finishes the recording when it ends.
                 _stop_process(process)
                 heard = heard_frames(recording.read_bytes())
