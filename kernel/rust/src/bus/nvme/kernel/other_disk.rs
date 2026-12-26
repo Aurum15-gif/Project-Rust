@@ -4,6 +4,10 @@
 
 use super::*;
 
+/// How often to look for an answer, which is about two minutes. A disk that stores gigabytes at the end of a
+/// long copy can need many seconds, and only the program that prepares the disk waits for it.
+const PATIENCE: u32 = u32::MAX;
+
 static mut PAGES: Dma = Dma::EMPTY;
 static mut QUEUE: Queue = Queue::new();
 /// As `WRITE_PAGES`.
@@ -59,20 +63,20 @@ pub fn start() -> bool {
 /// Read at most eight sectors. Says where they are until the next call.
 pub fn read(lba: u64, nlb: u32) -> Option<*const u8> {
     // What is on its way to the disk is not there yet.
-    queue().finish_writes(&mut device(), POLL_LIMIT);
+    queue().finish_writes(&mut device(), PATIENCE);
     // SAFETY: this is only the address of the page.
     let page = unsafe { addr_of!(PAGES.data) };
     let request = Request { op: Operation::Read, page: page as u64, lba, nlb };
-    (queue().transfer(&mut device(), request, POLL_LIMIT) == 0).then_some(page.cast())
+    (queue().transfer(&mut device(), request, PATIENCE) == 0).then_some(page.cast())
 }
 
 /// A page for new contents of these sectors, which holds the old ones if they are `needed`.
 /// `write` then takes its number.
 pub fn page(lba: u64, nlb: u32, needed: bool) -> Option<(usize, *mut u8)> {
-    let place = queue().place(&mut device(), lba, nlb, false, POLL_LIMIT)?;
+    let place = queue().place(&mut device(), lba, nlb, false, PATIENCE)?;
     let page = address!(WRITES_HERE) + place as u64 * 4096;
     let request = Request { op: Operation::Read, page, lba, nlb };
-    (!needed || queue().transfer(&mut device(), request, POLL_LIMIT) == 0).then_some((place, page as *mut u8))
+    (!needed || queue().transfer(&mut device(), request, PATIENCE) == 0).then_some((place, page as *mut u8))
 }
 
 /// Begin to write such a page. `store` tells whether it worked.
@@ -84,10 +88,10 @@ pub fn write(place: usize, lba: u64, nlb: u32) -> bool {
 /// Wait until the disk has stored everything. Says whether all writes since the start have worked.
 pub fn store() -> bool {
     let mut io = device();
-    if queue().finish_writes(&mut io, POLL_LIMIT) != 0 || queue().start_flush(&mut io) != 0 {
+    if queue().finish_writes(&mut io, PATIENCE) != 0 || queue().start_flush(&mut io) != 0 {
         return false;
     }
-    for _ in 0..POLL_LIMIT {
+    for _ in 0..PATIENCE {
         if let Some(status) = queue().flushed(&mut io) {
             return status == 0;
         }
@@ -99,7 +103,7 @@ pub fn store() -> bool {
 /// As `super::shut_down`.
 pub(super) fn shut_down() {
     if sectors() != 0 {
-        queue().finish_writes(&mut device(), POLL_LIMIT);
+        queue().finish_writes(&mut device(), PATIENCE);
         shut_down_controller(Device::admin(registers(), addr_of_mut!(PAGES)));
     }
 }

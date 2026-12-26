@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Build a pinned static x86-64 BusyBox and generate the Stage 6 ext4 fixture.
+# With `--program` it builds only BusyBox.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -69,5 +70,6 @@ fi
 mkdir -p "$OUTPUT"
 install -m 0755 "$SOURCE/busybox" "$OUTPUT/busybox"
 sha256sum "$OUTPUT/busybox"
+[[ "${1:-}" != --program ]] || exit 0
 "$ROOT/tools/make_busybox_ext4_fixture.sh"
 printf 'BusyBox %s static fixture: %s\n' "$VERSION" "$ROOT/build/nvme-ext4-busybox.img"

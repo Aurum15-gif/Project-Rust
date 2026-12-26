@@ -1,4 +1,4 @@
-.PHONY: check check-audit check-boot check-desktop check-build-transaction doctor preflight bootstrap-toolchain build native-build test boot-test qemu-user-write-return-test qemu-user-exit-status-test qemu-init-test qemu-power-test qemu-save-test qemu-ext4-test busybox-fixture busybox-test usb-stick desktop debian-fixture system system-test desktop-stick windows-probe debian-test debian-vulkan-test clean
+.PHONY: check check-audit check-boot check-desktop check-build-transaction doctor preflight bootstrap-toolchain build native-build test boot-test qemu-user-write-return-test qemu-user-exit-status-test qemu-init-test qemu-power-test qemu-save-test qemu-ext4-test busybox-fixture busybox-test usb-stick desktop debian-fixture system system-test desktop-stick install-stick windows-probe debian-test debian-vulkan-test clean
 
 # Keep the complete host-side gate, but expose bounded groups so failures can
 # be reproduced without rerunning every source/reference suite.
@@ -8,7 +8,7 @@ check-audit:
 	python3 tools/check_abi.py
 	python3 -m py_compile tools/*.py
 	python3 tools/test_check_groups.py
-	bash -n tools/build_desktop.sh build.sh tools/run_qemu.sh tools/bootstrap_toolchain.sh tools/install_rust_toolchain.sh tools/build_busybox_fixture.sh tools/make_busybox_ext4_fixture.sh tools/build_nvidia_driver.sh tools/make_usb_stick.sh tools/make_desktop_stick.sh
+	bash -n tools/build_desktop.sh build.sh tools/run_qemu.sh tools/bootstrap_toolchain.sh tools/install_rust_toolchain.sh tools/build_busybox_fixture.sh tools/make_busybox_ext4_fixture.sh tools/build_nvidia_driver.sh tools/make_usb_stick.sh tools/make_desktop_stick.sh tools/make_install_stick.sh tools/put_desktop.sh
 
 check-boot:
 	tools/test_nvidia_layer.sh
@@ -121,15 +121,21 @@ debian-fixture:
 system:
 	bash tools/make_system.sh
 
-# Start that system from a disk and from a stick, and use it with mouse and keyboard. Needs e2fsprogs and mtools.
+# Install that system from a stick, start it from the disk and from another stick, and use it with mouse and
+# keyboard. Needs e2fsprogs and mtools.
 system-test: native-build desktop
+	$(MAKE) install-stick desktop-stick
 	python3 tools/qemu_system_test.py
-	$(MAKE) desktop-stick
 	python3 tools/qemu_system_test.py --stick build/desktop-stick
 
 # The files for a USB stick that starts the system without touching the computer's disk.
 desktop-stick:
 	tools/make_desktop_stick.sh .debian-fixture/system.img desktop/target/release/project-rust-desktop build/desktop-stick
+
+# The files for a USB stick that installs the system, after a question. Everything on the disk is lost.
+install-stick:
+	tools/build_busybox_fixture.sh --program
+	tools/make_install_stick.sh .debian-fixture/system.img build/install-stick desktop/target/release/project-rust-desktop
 
 # The program for Windows that the Debian test runs.
 windows-probe:

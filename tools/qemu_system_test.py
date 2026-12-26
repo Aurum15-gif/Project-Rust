@@ -3,8 +3,8 @@
 
 Each time the desktop has to come up by itself. A click on Firefox in the taskbar starts it, and a typed
 address has to show a page of this test. "Turn off" in the launcher then has to end QEMU, and the disk
-has to be free of errors. It starts twice from its disk, and the second start finds what the first one has
-left behind. With `--stick` it starts once from a USB stick, which may not change the computer's disk.
+has to be free of errors. A USB stick installs the system first, on a disk like that of the PC. Then it starts
+twice from only this disk, and the second start finds what the first one has left behind. With `--stick` it starts once from a USB stick, which may not change the computer's disk.
 """
 from __future__ import annotations
 
@@ -20,8 +20,9 @@ import threading
 import time
 
 from ovmf_firmware import resolve_ovmf_pair
-from qemu_boot_test import NVME_IMAGE_SIGNATURE, _read_log, _stop_process, build_qemu_command, fastest_accelerator, nvme_image_path
-from qemu_debian_test import PageServer, last_lines, middle_of, page_fault, put_program, take_picture, tell_qemu
+from qemu_boot_test import _read_log, _stop_process, build_qemu_command, fastest_accelerator, nvme_image_path
+from qemu_debian_test import PageServer, last_lines, middle_of, page_fault, take_picture, tell_qemu
+from qemu_power_test import DISK_SIZE, INSTALLED, QUESTION, SYSTEM_PLACE
 
 ROOT = Path(__file__).resolve().parents[1]
 TURNED_OFF = "Project Rust: turning the computer off"
@@ -30,6 +31,8 @@ BAR = b"\x1b\x1f\x25"
 BACKGROUND = b"\x10\x13\x17"
 # The begin of a disk that belongs to another system.
 FOREIGN = b"\xff" * (4 << 20)
+# The installation may take so many times as long as another step.
+INSTALLATION = 5
 
 
 def desktop_fault(picture: bytes) -> str | None:
@@ -124,13 +127,22 @@ def use(computer: Computer, process: subprocess.Popen, patience: float) -> str |
     return None
 
 
-def prepare_disk(args: argparse.Namespace, disk: Path) -> None:
-    """Install the system on the computer's disk."""
-    # Most of the disk is empty, and stays so in the copy.
-    subprocess.run(["cp", "--sparse=always", args.image, disk], check=True)
-    put_program(disk, args.desktop.resolve())
-    with disk.open("r+b") as stream:
-        stream.write(NVME_IMAGE_SIGNATURE)
+def install(computer: Computer, process: subprocess.Popen, serial_log: Path, patience: float) -> str | None:
+    """Answer the installer's question, and wait until the computer is off. Returns what went wrong."""
+    start = time.monotonic()
+    while QUESTION not in _read_log(serial_log):
+        if process.poll() is not None or time.monotonic() > start + patience:
+            return "the installer does not ask"
+        time.sleep(0.2)
+    print(f"The installer asked after {time.monotonic() - start:.1f} s", flush=True)
+    start = time.monotonic()
+    computer.type([*"erase", "ret"])
+    try:
+        process.wait(INSTALLATION * patience)
+    except subprocess.TimeoutExpired:
+        return "the installation does not end"
+    print(f"The computer turned off after {time.monotonic() - start:.1f} s", flush=True)
+    return None if INSTALLED in _read_log(serial_log) else "nothing was installed"
 
 
 def make_stick(files: Path, stick: Path) -> None:
@@ -152,30 +164,28 @@ def run(args: argparse.Namespace, directory: Path) -> str | None:
     code, variables, detail = resolve_ovmf_pair()
     if code is None or variables is None:
         return detail
-    disk = nvme_image_path(directory)
-    if args.stick is None:
-        prepare_disk(args, disk)
-    else:
-        make_stick(args.stick, directory / "stick")
-        with disk.open("wb") as stream:
-            stream.write(FOREIGN)
-            stream.truncate(1 << 30)
-        before = foreign(disk)
+    disk, stick = nvme_image_path(directory), directory / "stick"
+    with disk.open("wb") as stream:
+        stream.write(FOREIGN)
+        stream.truncate(DISK_SIZE)
+    before = foreign(disk)
+    make_stick(args.stick or args.installer, stick)
     vars_copy, monitor, serial_log = directory / "OVMF_VARS.fd", directory / "monitor", directory / "serial.log"
     shutil.copyfile(variables, vars_copy)
     accelerator = fastest_accelerator()
     print(f"The computer runs with {accelerator}", flush=True)
     # The PC has 16 GiB. The stick's disk is in the memory too, in the same range as that of programs.
     megabytes = 6144 if args.stick is None else 10240
-    command = build_qemu_command("qemu-system-x86_64", args.esp.resolve(), code, vars_copy, serial_log,
+    command = build_qemu_command("qemu-system-x86_64", stick, code, vars_copy, serial_log,
                                  network_card="rtl8139", accelerator=accelerator, megabytes=megabytes)
     # QEMU ends when the computer turns off.
     command.remove("-no-shutdown")
     command[command.index("-monitor") + 1] = f"unix:{monitor},server=on,wait=off"
-    if args.stick is not None:
-        loader = next(at for at, word in enumerate(command) if "file=fat:" in word)
-        command[loader] = f"format=raw,file={directory / 'stick'}"
-    for number in ("first", "second") if args.stick is None else ("stick's",):
+    loader = next(at for at, word in enumerate(command) if "file=fat:" in word)
+    command[loader] = f"format=raw,file={stick}"
+
+    def start(work) -> str | None:
+        """Start the computer and do this work with it, which ends when it is off."""
         serial_log.unlink(missing_ok=True)
         monitor.unlink(missing_ok=True)
         with args.serial_log.with_suffix(".stderr").open("wb") as stderr:
@@ -185,7 +195,7 @@ def run(args: argparse.Namespace, directory: Path) -> str | None:
             try:
                 while not monitor.exists() and process.poll() is None:
                     time.sleep(0.1)
-                fault = use(computer, process, args.timeout)
+                fault = work(computer, process)
                 if fault is not None and process.poll() is None:
                     args.serial_log.with_suffix(".screen.ppm").write_bytes(computer.look())
             except OSError as error:
@@ -195,14 +205,28 @@ def run(args: argparse.Namespace, directory: Path) -> str | None:
         shutil.copyfile(serial_log, args.serial_log)
         if fault is None and TURNED_OFF not in _read_log(args.serial_log):
             fault = "QEMU ended, but the computer did not turn off"
-        if args.stick is not None:
-            return fault or (None if foreign(disk) == before else "the computer's own disk has changed")
+        return fault
+
+    def use_desktop(computer: Computer, process: subprocess.Popen) -> str | None:
+        return use(computer, process, args.timeout)
+
+    if args.stick is not None:
+        return start(use_desktop) or (None if foreign(disk) == before else "the computer's own disk has changed")
+    fault = start(lambda computer, process: install(computer, process, serial_log, args.timeout))
+    if fault is not None:
+        return f"installation: {fault}"
+    # From now on there is only the disk.
+    del command[loader - 1:loader + 1]
+    stick.unlink()
+    system = f"{disk}?offset={SYSTEM_PLACE}"
+    for number in ("first", "second"):
+        fault = start(use_desktop)
         if fault is None:
-            check = subprocess.run(["e2fsck", "-fn", disk], capture_output=True, text=True)
+            check = subprocess.run(["e2fsck", "-fn", system], capture_output=True, text=True)
             fault = None if check.returncode == 0 else f"the disk has errors: {check.stdout}"
         if fault is not None:
             for log in ("window-log", "window/sound-log", "device-news"):
-                said = subprocess.run(["debugfs", "-R", f"cat /run/{log}", disk], capture_output=True).stdout
+                said = subprocess.run(["debugfs", "-R", f"cat /run/{log}", system], capture_output=True).stdout
                 print(f"--- /run/{log}", said.decode("utf-8", "replace")[-4000:], sep="\n")
             return f"{number} start: {fault}"
     return None
@@ -210,9 +234,8 @@ def run(args: argparse.Namespace, directory: Path) -> str | None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--esp", type=Path, default=ROOT / "build/esp")
-    parser.add_argument("--image", type=Path, default=ROOT / ".debian-fixture/system.img")
-    parser.add_argument("--desktop", type=Path, default=ROOT / "desktop/target/release/project-rust-desktop")
+    parser.add_argument("--installer", type=Path, default=ROOT / "build/install-stick",
+                        help="install from a stick with these files (make_install_stick.sh)")
     parser.add_argument("--stick", type=Path, help="start from a stick with these files (make_desktop_stick.sh)")
     parser.add_argument("--timeout", type=float, default=120, help="how long each step may take")
     parser.add_argument("--serial-log", type=Path, default=ROOT / "build/system-test.serial.log")

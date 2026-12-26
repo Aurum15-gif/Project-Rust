@@ -22,10 +22,17 @@ becomes `/usr/bin/project-rust-desktop` in a copy.
 The settings run only at the start and at the end, except for the services for devices and sound. So they add no latency
 to input or pictures. Sound goes through PipeWire's mixer ([SOUND.md](SOUND.md)).
 
-`make system-test` starts this system twice in QEMU. It has no serial console, so the test can only look at the screen, move the mouse and
+`make system-test` installs this system from a USB stick in QEMU, on a disk as large as that of the PC, and then starts it
+twice from only this disk. It has no serial console, so the test can only look at the screen, move the mouse and
 press keys. The desktop has to come up, a click has to start Firefox, a typed address has to show a page, and "Turn off" has
 to end QEMU and leave a disk without errors. The Debian test ([DEBIAN_TEST.md](DEBIAN_TEST.md)) adds more programs to the
 same system and tests them.
+
+## Installing it
+
+`make install-stick` makes the files for a stick with an empty FAT32 file system that installs this system with the
+desktop. It erases the whole disk, but only after someone has typed `ERASE`
+([STARTUP.md](STARTUP.md#an-installed-disk)). Then the computer turns off, and starts from its disk once the stick is out.
 
 ## Trying it from a USB stick
 
