@@ -8,6 +8,8 @@ PACKAGES+=,libgl1,mesa-vulkan-drivers,firefox-esr,bubblewrap,ca-certificates,cur
 PACKAGES+=,dbus-daemon,pipewire,pipewire-pulse,wireplumber,libpulse0
 # Discord needs these.
 PACKAGES+=,libatomic1,libnotify4,libsecret-1-0
+# Steam comes in packages for unzip. It is an X program, and Xwayland ends without EGL.
+PACKAGES+=,unzip,libegl1
 
 # Look for these programs, and make the directories WORK and CONTENT for the files.
 prepare() {
@@ -47,7 +49,8 @@ make_root() {
     install -m 0644 "$ROOT/system/inittab" "$CONTENT/etc/inittab"
     install -m 0644 "$ROOT/system/limits" "$CONTENT/etc/security/limits.d/90-sound.conf"
     install -d "$CONTENT/usr/lib/project-rust"
-    install -m 0644 "$ROOT"/system/{devices,desktop,session} "$CONTENT/usr/lib/project-rust/"
+    install -m 0644 "$ROOT"/system/{devices,desktop,session,program,not-fetched.html} "$CONTENT/usr/lib/project-rust/"
+    install -m 0644 "$ROOT"/system/*.desktop "$CONTENT/usr/share/applications/"
     # Programs share memory through files here, where other systems mount a memory disk.
     install -d -m 1777 "$CONTENT/dev/shm"
     chroot "$CONTENT" /usr/sbin/useradd -m -s /bin/sh -G video,render,input,audio me

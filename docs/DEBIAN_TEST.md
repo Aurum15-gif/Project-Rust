@@ -27,7 +27,8 @@ servers. The image pins the package source and filesystem geometry/IDs, but pass
 salt and host-tool-generated metadata are not byte-reproducible. Do not deploy this
 fixture as a real system. The image also has Discord's own program for Linux: a small one
 with a fixed checksum, which has fetched the newest version of the large one. The newest version of Steam's client
-is there too. It installed itself while the image was made, and does not look for updates. QEMU's network card (RTL8139C+) is connected to QEMU's own
+is there too. Both installed themselves while the image was made, with the same script as on the PC
+([SYSTEM.md](SYSTEM.md#discord-and-steam)). Steam does not look for updates here. QEMU's network card (RTL8139C+) is connected to QEMU's own
 small network; nothing can reach the guest from outside.
 
 The harness copies the disk and firmware variable store before booting, and installs the desktop in

@@ -27,7 +27,7 @@ check-boot:
 	bash -n tools/make_debian_ext4_fixture.sh
 	bash -n tools/make_system.sh
 	bash -n tools/debian_system.sh
-	for file in devices desktop session; do sh -n system/$$file || exit 1; done
+	for file in devices desktop session program; do sh -n system/$$file || exit 1; done
 	bash -n tools/make_windows_probe.sh
 	python3 tools/test_qemu_fault_delivery.py
 	python3 tools/test_qemu_double_fault_delivery.py

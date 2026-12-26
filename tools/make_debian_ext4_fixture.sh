@@ -4,11 +4,6 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/tools/debian_system.sh"
-# Discord's small program for Linux, which fetches the newest version of the large one.
-DISCORD=https://stable.dl2.discordapp.net/distro/app/stable/linux/x64/1.0.177/Discord.tar.gz
-DISCORD_SHA256=25b8b59c2dfd1acd04282ae5bcebfe6ef3adb626126f06e5ac7f90ffbb5c6d74
-# The newest version of Steam's client, which has no address of its own for older ones.
-STEAM=https://client-update.steamstatic.com
 prepare curl setpriv unzip
 FETCHED="$(mktemp -d)"
 trap 'rm -rf "$WORK" "$FETCHED"' EXIT
@@ -295,7 +290,7 @@ for name in /proc/[0-9]*/comm; do
     grep -qsx 'Discord.*\|firefox.*' $name && kill ${process%/comm} 2> /dev/null
 done
 export XDG_RUNTIME_DIR=/run/window DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/window/bus
-Steam/steam.sh -noverifyfiles -cef-enable-debugging > /tmp/steam-log 2>&1 &
+.local/share/Steam/steam.sh -noverifyfiles -cef-enable-debugging > /tmp/steam-log 2>&1 &
 end=$(($(date +%s) + $1))
 while test $(date +%s) -lt $end; do
     curl -s -m 5 http://127.0.0.1:8080/json/list > /tmp/steam-pages
@@ -305,7 +300,7 @@ done
 echo "Steam does not ask who wants to sign in"
 cat /tmp/steam-pages
 tail -n 60 /tmp/steam-log
-tail -n 30 Steam/logs/webhelper*.txt
+tail -n 30 .local/share/Steam/logs/webhelper*.txt
 exit 1
 STEAM
 # Wine runs Windows programs, and Proton is made from it. It sets up its folders, lets the
@@ -333,44 +328,32 @@ exit 1
 WINE
 # Disposable local QEMU-only account; no network or host credentials.
 printf 'me:rust-test\n' | chroot "$CONTENT" /usr/sbin/chpasswd
-# Discord installs itself in the home of its user.
-curl -fsSL --retry 3 "$DISCORD" -o "$FETCHED/discord.tar.gz"
-sha256sum --check --quiet <<< "$DISCORD_SHA256  $FETCHED/discord.tar.gz"
-mkdir -p "$FETCHED/program" "$FETCHED/home/.config/discord"
-tar -xzf "$FETCHED/discord.tar.gz" -C "$FETCHED/program" --no-same-owner
-updater="$(find "$FETCHED/program" -name updater_bootstrap -type f)"
-chown -R nobody: "$FETCHED"
-(cd "$FETCHED/home" && setpriv --reuid=nobody --regid=nogroup --clear-groups env HOME="$FETCHED/home" \
-    "$updater" "$FETCHED/home/.config/discord" stable --distribution app --no-gui)
+# Discord and Steam fetch themselves into the home of their user, as on the PC, but without a window.
+mkdir "$FETCHED/home"
+install -m 0644 "$ROOT/system/program" "$FETCHED/program"
+chmod 755 "$FETCHED"
+chown nobody: "$FETCHED/home"
+as_nobody() {
+    (cd "$FETCHED/home" && setpriv --reuid=nobody --regid=nogroup --clear-groups env -i PATH=/usr/bin:/bin \
+        HOME="$FETCHED/home" "$@")
+}
+as_nobody sh "$FETCHED/program" discord fetch
+as_nobody mkdir -p .config/discord
+as_nobody .local/lib/discord/updater_bootstrap "$FETCHED/home/.config/discord" stable --distribution app --no-gui
 test -x "$(echo "$FETCHED"/home/.config/discord/app-*/Discord)"
-cp -a "$FETCHED/home/.config" "$CONTENT/home/me/"
-chown -R --reference="$CONTENT/home/me" "$CONTENT/home/me/.config"
-# Steam's client consists of a list with checksums and many packages. Two of them have a
-# small program that gets the others and unpacks them.
-curl -fsSL --retry 3 "$STEAM/steam_client_steamrt64" -o "$FETCHED/steam-list"
-mkdir -p "$FETCHED/packages" "$FETCHED/home/Steam"
-awk -F'"' '$2 == "file" { file = $4 } $2 == "sha2" { print $4 "  " file }' "$FETCHED/steam-list" \
-    | grep -E '  steam_(steamrt_)?steamrt64\.zip\.[0-9a-f]+$' > "$FETCHED/steam-sums"
-test "$(wc -l < "$FETCHED/steam-sums")" = 2
-while read -r _ package; do
-    curl -fsSL --retry 3 "$STEAM/$package" -o "$FETCHED/packages/$package"
-done < "$FETCHED/steam-sums"
-(cd "$FETCHED/packages" && sha256sum --check --quiet "$FETCHED/steam-sums")
-for package in "$FETCHED"/packages/*; do unzip -q -o "$package" -d "$FETCHED/home/Steam"; done
-chmod 755 "$FETCHED/home/Steam/steam.sh" "$FETCHED/home/Steam/steamrt64/steam"
-chown -R nobody: "$FETCHED/home"
+as_nobody sh "$FETCHED/program" steam fetch
 # Without a screen it ends with an error, but only after it has unpacked everything.
-(cd "$FETCHED/home" && setpriv --reuid=nobody --regid=nogroup --clear-groups env -i PATH=/usr/bin:/bin \
-    HOME="$FETCHED/home" timeout 600 Steam/steamrt64/steam > "$FETCHED/steam-log" 2>&1) || true
-if ! grep -q 'Verification complete' "$FETCHED/home/Steam/logs/bootstrap_log.txt" \
-    || [[ ! -e "$FETCHED/home/Steam/package/steam_client_steamrt64.installed" ]]; then
+steam="$FETCHED/home/.local/share/Steam"
+as_nobody timeout 600 .local/share/Steam/steamrt64/steam > "$FETCHED/steam-log" 2>&1 || true
+if ! grep -q 'Verification complete' "$steam/logs/bootstrap_log.txt" \
+    || [[ ! -e "$steam/package/steam_client_steamrt64.installed" ]]; then
     echo 'Steam did not install itself.' >&2
-    tail -n 40 "$FETCHED/steam-log" "$FETCHED/home/Steam/logs/bootstrap_log.txt" >&2
+    tail -n 40 "$FETCHED/steam-log" "$steam/logs/bootstrap_log.txt" >&2
     exit 1
 fi
-rm -rf "$FETCHED"/home/Steam/{package/*.zip*,logs,ubuntu12_32/steam-runtime.old}
+rm -rf "$steam"/{package/*.zip*,logs,ubuntu12_32/steam-runtime.old}
 # The test does not wait for a newer version.
-echo 'BootStrapperInhibitAll=enable' > "$FETCHED/home/Steam/steam.cfg"
-mv "$FETCHED/home/Steam" "$CONTENT/home/me/"
-chown -R --reference="$CONTENT/home/me" "$CONTENT/home/me/Steam"
+echo 'BootStrapperInhibitAll=enable' > "$steam/steam.cfg"
+cp -a "$FETCHED"/home/{.config,.local} "$CONTENT/home/me/"
+chown -hR --reference="$CONTENT/home/me" "$CONTENT/home/me"
 make_image "$CACHE/nvme-ext4-debian.img" 8G PA-STAGE7

@@ -76,9 +76,9 @@ devices, whose requests contain addresses; tracing such a program with `ptrace`.
 `syscall/exec.rs` handles `execve` and `execveat`. It copies the path, arguments and
 environment to kernel memory (at most 1024 strings and 64 KiB, otherwise `E2BIG`), reads
 the first page of the file, follows up to five `#!` interpreters, and plans the image
-with the same parser as `/init`; the program headers and the interpreter's path must lie
-in that first page. `PT_DYNAMIC` images without an interpreter (static PIE) can be
-started too.
+with the same parser as `/init`; the program headers must lie in that first page. The
+interpreter's path is read from its place, because `patchelf` puts it at the end of the
+file. `PT_DYNAMIC` images without an interpreter (static PIE) can be started too.
 
 The new page-table root starts with the kernel's mappings only. Segments are filled
 straight from the file, without loading the whole file. Until that root is complete

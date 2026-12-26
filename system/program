@@ -1,0 +1,69 @@
+# Start Discord or Steam: `program discord` or `program steam`. Neither may be handed out with this system.
+# So the first start fetches a small part from its makers, which then shows a window and fetches the rest.
+# With `fetch` as the second argument nothing starts after the first part is there.
+set -e
+name=$1
+case $name in
+    discord) place=$HOME/.local/lib/discord ;;
+    steam) place=$HOME/.local/share/Steam ;;
+    *) exit 2 ;;
+esac
+new=$place.new
+
+get() {
+    curl -fsSL --connect-timeout 10 --speed-time 20 --speed-limit 1000 --retry 2 "$1" -o "$2"
+}
+
+get_discord() {
+    get https://stable.dl2.discordapp.net/distro/app/stable/linux/x64/1.0.177/Discord.tar.gz "$new/packed" &&
+        echo "25b8b59c2dfd1acd04282ae5bcebfe6ef3adb626126f06e5ac7f90ffbb5c6d74  $new/packed" | sha256sum --check --quiet &&
+        tar -xzf "$new/packed" -C "$new" --strip-components=1 --no-same-owner &&
+        rm "$new/packed"
+}
+
+# Steam's client consists of a list with checksums and many packages. Two of them have what gets the others.
+get_steam() {
+    from=https://client-update.steamstatic.com
+    get "$from/steam_client_steamrt64" "$new/list" || return
+    awk -F'"' '$2 == "file" { file = $4 } $2 == "sha2" { print $4 "  " file }' "$new/list" |
+        grep -E '  steam_(steamrt_)?steamrt64\.zip\.[0-9a-f]+$' > "$new/sums"
+    test "$(wc -l < "$new/sums")" = 2 || return
+    while read -r _ package; do
+        get "$from/$package" "$new/$package" || return
+    done < "$new/sums"
+    (cd "$new" && sha256sum --check --quiet sums) || return
+    for package in "$new"/*.zip.*; do
+        unzip -q -o "$package" -d "$new" && rm "$package" || return
+    done
+    rm "$new/list" "$new/sums"
+    chmod 755 "$new/steam.sh" "$new/steamrt64/steam"
+}
+
+if ! test -d "$place"; then
+    mkdir -p "${place%/*}"
+    exec 9> "$place.lock"
+    # Someone who clicks again while it is being fetched does not start it twice.
+    flock -n 9 || exit 0
+    # An earlier start may have ended in the middle.
+    rm -rf "$new"
+    mkdir "$new"
+    if ! "get_$name"; then
+        rm -rf "$new"
+        echo "$name was not fetched" >&2
+        test "$2" = fetch || firefox-esr "file:///usr/lib/project-rust/not-fetched.html?$name"
+        exit 1
+    fi
+    # Only a complete one has this name.
+    mv "$new" "$place"
+    exec 9>&-
+fi
+test "$2" = fetch && exit
+case $name in
+    discord) exec "$place/discord" --ozone-platform=wayland ;;
+    steam)
+        # At first Steam's script cannot start it, but makes the links in ~/.steam that games look for.
+        "$place/steam.sh" || true
+        # This fetches the rest, also after someone has canceled it, and then starts Steam.
+        test -e "$place/package/steam_client_steamrt64.installed" || exec "$place/steamrt64/steam"
+        ;;
+esac

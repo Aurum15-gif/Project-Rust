@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Not fetched</title>
+<style>
+body { margin: 0; height: 100vh; display: grid; place-content: center; background: #101317; color: #e8eaed; font: 16px/24px Inter, sans-serif }
+h1 { margin: 0 0 16px; font-size: 24px; line-height: 32px }
+p { margin: 0 }
+</style>
+<h1></h1>
+<p>It comes from its makers over the internet when it starts for the first time.</p>
+<p>Check the network cable, close this window, and then click on its picture in the taskbar again.</p>
+<script>
+document.querySelector("h1").textContent = `${{ discord: "Discord", steam: "Steam" }[location.search.slice(1)]} could not be fetched`;
+</script>
+</html>

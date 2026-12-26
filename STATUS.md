@@ -123,8 +123,8 @@ The kernel dispatches `reboot`, reading the effective capability snapshot and
 updating the shared Ctrl-Alt-Del policy byte. A program with `CAP_SYS_BOOT` can turn
 the computer off, stop it or restart it ([docs/POWER.md](docs/POWER.md)). The kernel
 first saves all files and shuts the disk down. This works in QEMU
-(`make qemu-power-test`), also with Debian's own `poweroff` (`make debian-test`); it has not been
-tried on the target PC. The power button does nothing, and the computer cannot sleep.
+(`make qemu-power-test`), also with Debian's own `poweroff` (`make debian-test`); on the
+target PC the desktop's button turns the computer off. The power button does nothing, and the computer cannot sleep.
 
 Programs can lock files against each other (`kernel/rust/src/syscall/locks.rs`):
 whole files with `flock`, and ranges of bytes with `fcntl`, for a process or for
@@ -448,7 +448,7 @@ Missing: drawing with the graphics card, and giving a game's pictures to the scr
 the taskbar.
 
 **Test:** the desktop shows a window. This passes in
-QEMU; on the target PC it has not been tried.
+QEMU and on the target PC.
 
 ### 3. Networking
 
@@ -465,8 +465,8 @@ receivers (multicast), with which devices in the network are found. Missing: IPv
 Programs read back the socket options that they have set
 ([NETWORK.md](docs/NETWORK.md)).
 
-**Test:** `curl https://example.com` succeeds. This passes in QEMU; on the target PC
-only a page without TLS has been downloaded.
+**Test:** `curl https://example.com` succeeds. This passes in QEMU. On the target PC
+Firefox shows YouTube, which uses TLS.
 
 ### 4. Firefox
 
@@ -477,7 +477,7 @@ settings and history are saved on the disk. It shows its first page after about 
 quarter of a minute on a real processor in GitHub Actions, and after minutes on an emulated one.
 
 **Test:** Firefox loads a page in QEMU (virtio-gpu, software rendering).
-`make debian-test` does this.
+`make debian-test` does this. On the target PC Firefox plays videos from YouTube.
 
 ### 5. Audio
 
@@ -486,7 +486,7 @@ ALSA ([docs/SOUND.md](docs/SOUND.md)). `make busybox-test` compares every frame 
 the recording of QEMU's USB sound card, and `make debian-test` does so for Debian's `aplay`.
 Both tests also record a USB microphone that they provide themselves, the second one with `arecord`.
 A page in Firefox plays its sound through PipeWire.
-The udev service knows the sound card. It has not been tried with the ROG Pelta.
+The udev service knows the sound card. On the target PC a video in Firefox has sound.
 
 Missing: names that one thread gives another (`/proc/self/task/*/comm`); the volume of the
 device; and microphones that do not offer 48000 frames a second with 16 bits. There is no
@@ -566,8 +566,9 @@ the disk, and afterwards the computer starts without the stick. `make qemu-power
 `make system` makes the system for the PC, with the desktop and Firefox ([docs/SYSTEM.md](docs/SYSTEM.md)), and
 `make system-test` installs it from a USB stick (`make install-stick`), starts it from the disk and uses it with mouse and
 keyboard. It also starts it from a stick that leaves the computer's disk alone (`make desktop-stick`).
-Missing: Discord and Steam in it, the time zone, newer versions of its programs,
-and a trial on the target PC.
+Discord and Steam come from their makers when someone starts them for the first time.
+Missing: the time zone, newer versions of its programs, and an installation on the target PC, where the desktop
+has only run from a stick.
 
 **Test:** Project Rust installs from USB and boots to the desktop on the
 HP Pavilion TG01-2260xt.

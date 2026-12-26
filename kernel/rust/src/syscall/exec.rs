@@ -117,7 +117,7 @@ mod kernel {
     use crate::cpu_info::CpuInfo;
     use crate::elf64::interpreter::{placement_delta, rebase};
     use crate::elf64::linux_stack::{plan_stack, texts, write_stack, ExecArgs};
-    use crate::elf64::parse::{build_plan_from_head, header};
+    use crate::elf64::parse::{build_plan_from_head, header, is_interpreter_path};
     use crate::elf64::plan::{
         page_round_up, LoadPlan, ProcessLayout, PF_R, PF_W, PF_X, STATUS_OK,
     };
@@ -230,6 +230,19 @@ mod kernel {
                 STATUS_OK => Ok(()),
                 _ => Err(ENOEXEC),
             }
+        }
+
+        /// The path of the interpreter that `plan`, the plan of this file, names.
+        fn interpreter(&self, plan: &LoadPlan) -> Result<Page, i64> {
+            let path = Page::new()?;
+            let size = plan.interpreter_size;
+            if size > PAGE_SIZE {
+                return Err(ENOEXEC);
+            }
+            // SAFETY: the row is pinned; the page holds `size` bytes.
+            unsafe { read_ext4::read_exact(self.row, plan.interpreter_offset, size, path.address()) }?;
+            let is_valid = path.bytes().get(..size as usize).is_some_and(is_interpreter_path);
+            if is_valid { Ok(path) } else { Err(ENOEXEC) }
         }
     }
 
@@ -431,8 +444,8 @@ mod kernel {
         let mut start = plan.entry_point;
         let mut interpreter = None;
         if plan.interpreter_size != 0 {
-            let path = string_at(file.start(), plan.interpreter_offset as usize)?;
-            let library = File::open_path(path)?;
+            let path = file.interpreter(plan)?;
+            let library = File::open_path(string_at(path.bytes(), 0)?)?;
             library.plan(library_plan).map_err(|_| ELIBBAD)?;
             if !interpreter_plan_is_acceptable(plan, library_plan) {
                 return Err(ELIBBAD);
