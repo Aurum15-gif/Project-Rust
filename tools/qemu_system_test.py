@@ -91,28 +91,21 @@ class Computer:
         return fault
 
 
-def close(computer: Computer, patience: float) -> str | None:
-    """End the program in front with its own keys. Returns what went wrong."""
-    computer.type(["ctrl-q"])
-    fault = computer.wait(desktop_fault, time.monotonic() + patience)
-    return None if fault is None else f"its window does not close: {fault}"
-
-
 def use_fetched(computer: Computer, patience: float, steam: bool) -> str | None:
     """Start Discord and Steam, which are fetched if they are not there. Returns what went wrong."""
     programs = [("Discord", 120, login_fault)] if discord_answers() else []
     if steam:
         programs.append(("Steam", 168, sign_in_fault))
     for name, place, fault_of in programs:
+        # The windows of the programs before it stay open.
+        if fault_of(computer.look()) is None:
+            return f"the screen cannot tell whether {name} asks who signs in"
         start = time.monotonic()
         computer.click(place, 24)
         fault = computer.wait(fault_of, start + INSTALLATION * patience)
         if fault is not None:
             return f"{name} does not show where someone signs in: {fault}"
         print(f"{name} showed where someone signs in after {time.monotonic() - start:.1f} s", flush=True)
-        # Steam comes last, and is still there when the computer turns off.
-        if name != "Steam" and (fault := close(computer, patience)) is not None:
-            return f"{name}: {fault}"
     return None
 
 
@@ -142,11 +135,8 @@ def use(computer: Computer, process: subprocess.Popen, patience: float, fetched:
     if fault is not None:
         return fault
     print(f"Firefox showed the page after {time.monotonic() - start:.1f} s", flush=True)
-    if fetched:
-        fault = close(computer, patience)
-        fault = f"Firefox: {fault}" if fault is not None else use_fetched(computer, patience, steam)
-        if fault is not None:
-            return fault
+    if fetched and (fault := use_fetched(computer, patience, steam)) is not None:
+        return fault
     start = time.monotonic()
     # The launcher, and in its last row "Turn off".
     computer.click(24, 24)

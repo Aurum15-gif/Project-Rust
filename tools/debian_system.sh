@@ -6,8 +6,10 @@ export SOURCE_DATE_EPOCH=1736899200
 PACKAGES=sysvinit-core,login,passwd,util-linux,libpam-modules,udev,xwayland,fonts-inter
 PACKAGES+=,libgl1,mesa-vulkan-drivers,firefox-esr,bubblewrap,ca-certificates,curl
 PACKAGES+=,dbus-daemon,pipewire,pipewire-pulse,wireplumber,libpulse0
-# Discord needs these, and Steam comes in packages for unzip.
-PACKAGES+=,libatomic1,libnotify4,libsecret-1-0,unzip
+# Discord needs these.
+PACKAGES+=,libatomic1,libnotify4,libsecret-1-0
+# Steam comes in packages for unzip. It is an X program, and Xwayland ends without EGL.
+PACKAGES+=,unzip,libegl1
 
 # Look for these programs, and make the directories WORK and CONTENT for the files.
 prepare() {
