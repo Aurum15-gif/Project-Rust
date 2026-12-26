@@ -102,6 +102,10 @@ that the harness hands over. It draws a turning triangle with Direct3D 11, so th
 must have many colors and change, or the test ends with NO_DIRECT3D. It runs twice: Wine passes
 Direct3D on to OpenGL first, and then to Vulkan, as Proton does.
 
+At the end QEMU clicks "Turn off" in the launcher. The desktop closes the open windows and ends,
+`/etc/window` calls Debian's own `poweroff`, and QEMU must end by itself within two minutes, or the
+test ends with NOT_TURNED_OFF.
+
 Kernel READY alone, a timeout, a failed login, or a missing fixture
 fails. Serial and QEMU stderr are retained in build/debian-test.*.log.
 

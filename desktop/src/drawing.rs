@@ -132,7 +132,7 @@ impl Desktop {
         if let Some(launcher) = &self.launcher {
             let found = self.found_apps();
             let menu = Menu {
-                typed: launcher.typed.clone(), chosen: launcher.chosen,
+                typed: launcher.typed.clone(), chosen: Some(launcher.chosen), waiting: self.wished().is_some(),
                 apps: found.iter().take(layout::MENU_ROWS).map(|app| (*app, self.apps[*app].name.clone())).collect(),
             };
             let menu = look(self.looks.menu.take(), menu, |menu| buffer(&menu.draw(&self.font, &self.pictures), true));

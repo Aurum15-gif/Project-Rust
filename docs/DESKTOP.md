@@ -25,7 +25,18 @@ maximize and close. Nothing is animated or transparent. The font is Inter.
 | Double click on a title bar | Maximizes the window or makes it small again |
 | Drag an edge or a corner | Changes the size; 8 pixels outside of the window count too |
 | Alt+Tab, with Shift backwards | Goes to the next window |
+| "Turn off" or "Restart" in the launcher | Closes all windows, then ends (see below) |
 | Alt+F4 | Asks the window at the front to close |
+
+## Turning off
+
+The last row of the launcher has "Turn off" and "Restart". Both ask every window to close, and the
+desktop ends as soon as none is left. An app with unsaved work can ask what to do with it. If a window
+stays, choosing it again ("Turn off now") does not wait any more. After a minute, or when another app is started, the
+wish is forgotten.
+
+The desktop's user may not turn the computer off. The desktop ends with the status 10 for off and
+11 for restarting, and who started it does the rest, as root.
 
 ## Rules for changes
 

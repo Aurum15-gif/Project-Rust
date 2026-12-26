@@ -123,8 +123,8 @@ The kernel dispatches `reboot`, reading the effective capability snapshot and
 updating the shared Ctrl-Alt-Del policy byte. A program with `CAP_SYS_BOOT` can turn
 the computer off, stop it or restart it ([docs/POWER.md](docs/POWER.md)). The kernel
 first saves all files and shuts the disk down. This works in QEMU
-(`make qemu-power-test`); it has not been tried on the target PC, nor with Debian's own
-`poweroff`. The power button does nothing, and the computer cannot sleep.
+(`make qemu-power-test`), also with Debian's own `poweroff` (`make debian-test`); it has not been
+tried on the target PC. The power button does nothing, and the computer cannot sleep.
 
 Programs can lock files against each other (`kernel/rust/src/syscall/locks.rs`):
 whole files with `flock`, and ranges of bytes with `fcntl`, for a process or for
@@ -442,9 +442,9 @@ A keyboard or mouse can be taken away from a program (`EVIOCREVOKE`).
 
 Project Rust's own desktop ([docs/DESKTOP.md](docs/DESKTOP.md)) has windows, a taskbar and a
 launcher. It runs as an ordinary user, draws with the processor, and reads mice and keyboards
-directly. X programs such as Steam have windows there, too. `make check-desktop` uses it with test
+directly. X programs such as Steam have windows there, too. The launcher can turn the computer off and restart it. `make check-desktop` uses it with test
 apps and looks at the pixels, and `make debian-test` uses it in QEMU with real ones.
-Missing: drawing with the graphics card, and giving a game's pictures to the screen directly; turning the computer off from the launcher; pictures of windows on
+Missing: drawing with the graphics card, and giving a game's pictures to the screen directly; pictures of windows on
 the taskbar.
 
 **Test:** the desktop shows a window. This passes in

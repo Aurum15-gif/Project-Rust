@@ -48,4 +48,4 @@ without a handler.
 `tools/qemu_power_test.py` (`make qemu-power-test`) starts a program as `/init`. It
 creates a file and restarts at once. After the second start it finds the file and
 turns the computer off. QEMU must end by itself, and `e2fsck` must find no errors on
-the disk. The target PC has not been tried.
+the disk. `make debian-test` turns Debian off from the desktop, with Debian's `poweroff`. The target PC has not been tried.

@@ -14,7 +14,7 @@ use smithay::wayland::compositor::get_parent;
 use smithay::wayland::pointer_constraints::{PointerConstraint, with_pointer_constraint};
 
 use crate::desktop::{Desktop, Extent, Hover};
-use crate::layout::{self, BarPart, Edges, Part, Rect, TITLE};
+use crate::layout::{self, BarPart, Choice, Edges, End, Part, Rect, TITLE};
 use crate::panels::Button;
 
 const LEFT: u32 = 0x110;
@@ -34,7 +34,7 @@ pub enum Drag {
 
 /// What is under the mouse.
 enum Under {
-    Launcher(Option<usize>),
+    Launcher(Option<Choice>),
     Bar(BarPart),
     /// The app's own surface, and where it begins.
     Surface(u32, WlSurface, Point<f64, Logical>),
@@ -68,7 +68,7 @@ impl Desktop {
         if self.launcher.is_some() {
             let rows = self.found_apps().len();
             if layout::menu(self.screen, rows).contains(self.mouse.to_i32_floor()) {
-                return Under::Launcher(layout::menu_app(self.screen, rows, self.mouse));
+                return Under::Launcher(layout::menu_part(self.screen, rows, self.mouse));
             }
         }
         if (!covered || self.launcher.is_some()) && let Some(part) = layout::bar_part(self.screen, self.bar_apps().len(), self.mouse) {
@@ -195,9 +195,9 @@ impl Desktop {
     fn look_under(&mut self) {
         let mut hover = Hover::default();
         match self.under() {
-            Under::Launcher(Some(app)) => {
-                if let Some(launcher) = &mut self.launcher && launcher.chosen != app {
-                    launcher.chosen = app;
+            Under::Launcher(Some(choice)) => {
+                if let Some(launcher) = &mut self.launcher && launcher.chosen != choice {
+                    launcher.chosen = choice;
                     self.changed = true;
                 }
             }
@@ -268,9 +268,9 @@ impl Desktop {
     fn press(&mut self, button: u32, time: u32) {
         let left = button == LEFT;
         match self.under() {
-            Under::Launcher(app) => {
-                if let Some(app) = app.filter(|_| left).and_then(|row| self.found_apps().get(row).copied()) {
-                    self.start(app);
+            Under::Launcher(choice) => {
+                if let Some(choice) = choice.filter(|_| left) {
+                    self.take(choice);
                 }
             }
             Under::Bar(BarPart::Launcher) if left => self.toggle_launcher(),
@@ -283,6 +283,16 @@ impl Desktop {
                     self.press_frame(window, part, time);
                 }
             }
+        }
+    }
+
+    /// Do what was chosen in the launcher.
+    fn take(&mut self, choice: Choice) {
+        match choice {
+            Choice::App(row) => if let Some(app) = self.found_apps().get(row) {
+                self.start(*app);
+            },
+            Choice::End(end) => self.wish_end(end),
         }
     }
 
@@ -395,26 +405,33 @@ impl Desktop {
     }
 
     fn type_in_launcher(&mut self, symbol: Keysym, letter: Option<char>) {
-        let found = self.found_apps();
+        let rows = self.found_apps().len().min(layout::MENU_ROWS);
         let Some(launcher) = &mut self.launcher else { return };
         self.changed = true;
-        let last = found.len().min(layout::MENU_ROWS).saturating_sub(1);
         match symbol.raw() {
             keysyms::KEY_Escape => self.close_launcher(),
             keysyms::KEY_Return | keysyms::KEY_KP_Enter => {
-                if let Some(app) = found.get(launcher.chosen) {
-                    self.start(*app);
-                }
+                let chosen = launcher.chosen;
+                self.take(chosen);
             }
-            keysyms::KEY_Down => launcher.chosen = (launcher.chosen + 1).min(last),
-            keysyms::KEY_Up => launcher.chosen = launcher.chosen.saturating_sub(1),
+            // The ways to end follow after the apps.
+            keysyms::KEY_Down => launcher.chosen = match launcher.chosen {
+                Choice::App(row) if row + 1 < rows => Choice::App(row + 1),
+                Choice::App(_) => Choice::End(End::TurnOff),
+                Choice::End(_) => Choice::End(End::Restart),
+            },
+            keysyms::KEY_Up => launcher.chosen = match launcher.chosen {
+                Choice::App(row) => Choice::App(row.saturating_sub(1)),
+                Choice::End(End::Restart) => Choice::End(End::TurnOff),
+                Choice::End(End::TurnOff) => Choice::App(rows.saturating_sub(1)),
+            },
             keysyms::KEY_BackSpace => {
                 launcher.typed.pop();
-                launcher.chosen = 0;
+                launcher.chosen = Choice::App(0);
             }
             _ => if let Some(letter) = letter.filter(|letter| !letter.is_control()) {
                 launcher.typed.push(letter);
-                launcher.chosen = 0;
+                launcher.chosen = Choice::App(0);
             }
         }
     }

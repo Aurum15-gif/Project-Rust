@@ -7,6 +7,7 @@ use std::io::Write;
 use std::time::{Duration, Instant};
 
 use app::{SCREEN, SIZE, Session, Shared};
+use desktop::End;
 
 // Numbers of keys, from the kernel.
 const ALT: u32 = 56;
@@ -197,6 +198,44 @@ fn the_launcher_finds_and_starts_an_app() {
     assert_eq!(text, "none\n");
     session.keys(&[A]);
     assert_eq!(session.windows[window].app.keys.len(), 2);
+}
+
+#[test]
+fn the_computer_turns_off_after_the_windows_have_closed() {
+    const DOWN: u32 = 108;
+    let (_shared, mut session) = session("ending");
+    session.open("one", "One", BLUE);
+    session.open("two", "Two", GREEN);
+    // Nothing has this name, so Enter chooses nothing.
+    session.keys(&[SUPER]);
+    for key in [A, A, ENTER] {
+        session.keys(&[key]);
+    }
+    assert!(!session.windows[0].app.closing);
+    // The last row of the launcher.
+    session.click(20, 1000);
+    assert!(session.windows.iter().all(|window| window.app.closing));
+    assert_eq!(session.desktop.ended(), None);
+    session.windows.pop();
+    session.settle();
+    assert_eq!(session.desktop.ended(), None);
+    session.windows.clear();
+    session.settle();
+    assert_eq!(session.desktop.ended(), Some(End::TurnOff));
+
+    // Starting an app forgets it. A window that stays does not hold it up the second time, here with
+    // the keys: Firefox and Steam come before the two ways to end.
+    session.keys(&[SUPER]);
+    session.keys(&[ENTER]);
+    assert_eq!(session.desktop.ended(), None);
+    session.open("one", "One", BLUE);
+    for expected in [None, Some(End::Restart)] {
+        session.keys(&[SUPER]);
+        for key in [DOWN, DOWN, DOWN, ENTER] {
+            session.keys(&[key]);
+        }
+        assert_eq!(session.desktop.ended(), expected);
+    }
 }
 
 /// A picture for people, if someone asks for one: `DESKTOP_PICTURE=file.ppm cargo test`.

@@ -85,9 +85,24 @@ pub fn bar_part(screen: Size<i32, Logical>, apps: usize, point: Point<f64, Logic
     })
 }
 
-/// The open launcher: a line for what was typed, and a row for each app.
+/// The two ways to end, in the order in which the launcher shows them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum End {
+    TurnOff,
+    Restart,
+}
+
+/// What one can choose in the launcher.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Choice {
+    /// The app in this row.
+    App(usize),
+    End(End),
+}
+
+/// The open launcher: a line for what was typed, a row for each app, and the ways to end below a line.
 pub fn menu(screen: Size<i32, Logical>, rows: usize) -> Rect {
-    let height = MENU_ROW * (rows.clamp(1, MENU_ROWS) as i32 + 1) + 16;
+    let height = MENU_ROW * (rows.clamp(1, MENU_ROWS) as i32 + 2) + 32;
     rect(8, screen.h - BAR - 8 - height, MENU_WIDTH, height)
 }
 
@@ -96,10 +111,18 @@ pub fn menu_row(number: usize) -> Rect {
     rect(8, 8 + MENU_ROW * number as i32, MENU_WIDTH - 16, MENU_ROW)
 }
 
-/// The app at this place of the launcher.
-pub fn menu_app(screen: Size<i32, Logical>, rows: usize, point: Point<f64, Logical>) -> Option<usize> {
+/// The place of a way to end in the launcher, from its corner. Both share the last row.
+pub fn menu_end(rows: usize, end: End) -> Rect {
+    let row = menu_row(rows.clamp(1, MENU_ROWS) + 1);
+    let half = row.size.w / 2;
+    rect(row.loc.x + if end == End::Restart { half } else { 0 }, row.loc.y + 16, half, MENU_ROW)
+}
+
+/// What is at this place of the launcher.
+pub fn menu_part(screen: Size<i32, Logical>, rows: usize, point: Point<f64, Logical>) -> Option<Choice> {
     let inside = point.to_i32_floor() - menu(screen, rows).loc;
-    (0..rows.min(MENU_ROWS)).find(|number| menu_row(number + 1).contains(inside))
+    let app = (0..rows.min(MENU_ROWS)).find(|number| menu_row(number + 1).contains(inside)).map(Choice::App);
+    app.or_else(|| [End::TurnOff, End::Restart].into_iter().find(|end| menu_end(rows, *end).contains(inside)).map(Choice::End))
 }
 
 /// The title bar above a window with this place.
@@ -214,8 +237,13 @@ mod tests {
         assert_eq!(bar_part(screen, 2, (47.0, 1031.0).into()), None);
         let place = menu(screen, 3);
         let row = place.loc + menu_row(2).loc;
-        assert_eq!(menu_app(screen, 3, row.to_f64()), Some(1));
-        assert_eq!(menu_app(screen, 1, row.to_f64()), None);
+        assert_eq!(menu_part(screen, 3, row.to_f64()), Some(Choice::App(1)));
+        assert_eq!(menu_part(screen, 1, row.to_f64()), None);
+        for (rows, end) in [(0, End::TurnOff), (3, End::Restart), (50, End::Restart)] {
+            let (place, whole) = (menu_end(rows, end), menu(screen, rows));
+            assert_eq!(menu_part(screen, rows, (whole.loc + place.loc).to_f64()), Some(Choice::End(end)));
+            assert_eq!(place.loc.y + place.size.h + 8, whole.size.h);
+        }
     }
 
     #[test]

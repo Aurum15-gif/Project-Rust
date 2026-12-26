@@ -33,9 +33,10 @@ use crate::apps::{self, App};
 use crate::canvas::{self, Canvas};
 use crate::clients::ClientState;
 use crate::drawing::Looks;
+use crate::ending::Ending;
 use crate::focus::Focus;
 use crate::input::Drag;
-use crate::layout::{self, Edges, Rect};
+use crate::layout::{self, Choice, Edges, Rect};
 use crate::panels::Button;
 use crate::x::{Floating, XPrograms};
 
@@ -99,10 +100,9 @@ impl Shown {
 }
 
 /// The open launcher.
-#[derive(Default)]
 pub struct Launcher {
     pub typed: String,
-    pub chosen: usize,
+    pub chosen: Choice,
 }
 
 /// What of the desktop's own parts the mouse is over.
@@ -145,6 +145,7 @@ pub struct Desktop {
     pub(crate) drag: Option<Drag>,
     pub(crate) last_click: Option<(u32, u32)>,
     pub(crate) launcher: Option<Launcher>,
+    pub(crate) ending: Option<Ending>,
     /// The windows that Alt and Tab go through, and the current one.
     pub(crate) switching: Option<(Vec<u32>, usize)>,
     /// The pressed keys that the apps do not know of.
@@ -202,7 +203,7 @@ impl Desktop {
             display: handle, protocols, output, seat, keyboard, pointer, popups: PopupManager::default(), screen: screen.into(),
             windows: Vec::new(), floating: Vec::new(), last_number: 0, kde_framed: Vec::new(), mouse: (f64::from(screen.0) / 2.0, f64::from(screen.1) / 2.0).into(),
             cursor: CursorImageStatus::default_named(), hover: Hover::default(), drag: None, last_click: None, launcher: None,
-            switching: None, own_keys: Vec::new(), apps, pictures, clock: Default::default(), font, looks: Looks::default(), changed: true, socket: socket.into(), x: XPrograms::new(display),
+            ending: None, switching: None, own_keys: Vec::new(), apps, pictures, clock: Default::default(), font, looks: Looks::default(), changed: true, socket: socket.into(), x: XPrograms::new(display),
         })
     }
 
@@ -281,6 +282,7 @@ impl Desktop {
 
     pub(crate) fn start(&mut self, app: usize) {
         self.close_launcher();
+        self.ending = None;
         let Some(app) = self.apps.get(app) else { return };
         let [program, arguments @ ..] = app.command.as_slice() else { return };
         let mut command = Command::new(program);
@@ -304,7 +306,7 @@ impl Desktop {
     }
 
     pub(crate) fn toggle_launcher(&mut self) {
-        self.launcher = if self.launcher.is_some() { None } else { Some(Launcher::default()) };
+        self.launcher = if self.launcher.is_some() { None } else { Some(Launcher { typed: String::new(), chosen: Choice::App(0) }) };
         self.changed = true;
         self.hold_or_free_mouse();
     }

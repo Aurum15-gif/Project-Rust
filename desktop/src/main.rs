@@ -1,15 +1,19 @@
 //! Shows the desktop on the screen, and gives it the mouse and the keyboard.
 //!
 //! `XDG_RUNTIME_DIR` is the directory for the socket of apps, whose name is `WAYLAND_DISPLAY` or
-//! else `wayland-0`. `XDG_DATA_DIRS` and `XDG_DATA_HOME` tell where apps are described.
+//! else `wayland-0`. `HOME` is where the user's own apps are described.
+//!
+//! The status at the end tells what someone chose in the launcher: 10 turns the computer off, and
+//! 11 restarts it. That is up to who started the desktop, because its user may not do it.
 
 mod devices;
 mod screen;
 
 use std::error::Error;
+use std::process::ExitCode;
 use std::time::Duration;
 
-use desktop::{Desktop, apps};
+use desktop::{Desktop, End, apps};
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::{EventLoop, Interest, Mode, PostAction};
 use smithay::reexports::wayland_server::Display;
@@ -41,7 +45,7 @@ fn set_clock(desktop: &mut Desktop) -> Duration {
     Duration::from_secs(60_u64.saturating_sub(time.tm_sec as u64).max(1))
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> Result<ExitCode, Box<dyn Error>> {
     let mut screen = Screen::open()?;
     let mut events: EventLoop<'static, Desktop> = EventLoop::try_new()?;
     let handle = events.handle();
@@ -83,6 +87,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         // Input goes out before anything is drawn.
         desktop.flush();
+        if let Some(end) = desktop.ended() {
+            return Ok(ExitCode::from(match end {
+                End::TurnOff => 10,
+                End::Restart => 11,
+            }));
+        }
         if desktop.changed() {
             screen.draw(&mut desktop)?;
             to_tell = true;

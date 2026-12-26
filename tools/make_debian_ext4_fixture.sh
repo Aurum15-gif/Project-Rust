@@ -45,6 +45,8 @@ cat > "$CONTENT/etc/inittab" <<'INITTAB'
 id:2:initdefault:
 nw:2:wait:/bin/sh /etc/device-news
 wl:2:once:/bin/sh /etc/window
+l0:0:wait:/sbin/halt -d -f -p
+l6:6:wait:/sbin/reboot -d -f
 s0:2345:respawn:/sbin/agetty -L 115200 ttyS0 vt100
 INITTAB
 # Debian's own programs announce the devices and listen, as root. The login test
@@ -223,14 +225,24 @@ exit 1
 CHROMIUM
 # The desktop shows the window of a program that keeps drawing. There
 # is no login manager and there are no virtual terminals, so it takes the devices
-# itself. Debian's service for devices lets these two groups use them.
+# itself. Debian's service for devices lets these two groups use them. Its status tells what
+# someone chose in the launcher. Debian's own programs then end everything.
 cat > "$CONTENT/etc/window" <<'WINDOW'
 install -d -m 700 -o stage7 -g stage7 /run/window
 # The server for X programs has its socket there.
 install -d -m 1777 /tmp/.X11-unix
 # WirePlumber asks systemd's library for the sessions, which looks for these.
 mkdir -p /run/systemd/seats /run/systemd/sessions /run/systemd/users /run/systemd/machines
-exec runuser -u stage7 -- /bin/sh /etc/window-user > /run/window-log 2>&1
+exec > /run/window-log 2>&1
+runuser -u stage7 -- /bin/sh /etc/window-user &
+# The test puts Project Rust's desktop here.
+runuser -u stage7 -- env HOME=/home/stage7 XDG_RUNTIME_DIR=/run/window WAYLAND_DISPLAY=wayland-1 project-rust-desktop
+status=$?
+echo "the desktop ended with $status"
+case $status in
+    10) /sbin/poweroff ;;
+    11) /sbin/reboot ;;
+esac
 WINDOW
 # Debian's login programs let this user's programs ask for these priorities, as the
 # package of PipeWire recommends for sound. The login test runs the check.
@@ -281,8 +293,6 @@ perl -e 'open(my $keyboard, "<", "/dev/input/event0") or die $!;
 export PATH=/usr/bin:/bin HOME=/home/stage7
 cd
 export XDG_RUNTIME_DIR=/run/window WAYLAND_DISPLAY=wayland-1
-# The test puts Project Rust's desktop here.
-project-rust-desktop &
 for second in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     test -S $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY && break
     sleep 1

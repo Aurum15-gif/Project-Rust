@@ -4,7 +4,7 @@ use fontdue::Font;
 use smithay::utils::Point;
 
 use crate::canvas::{ACCENT, BACKGROUND, Canvas, DANGER, FAINT, ICON, RAISED, SURFACE, TEXT};
-use crate::layout::{self, BAR, BUTTON, MENU_ROWS, MENU_WIDTH, Part, Rect, TITLE};
+use crate::layout::{self, BAR, BUTTON, Choice, End, MENU_ROWS, MENU_WIDTH, Part, Rect, TITLE};
 
 /// Everything a title bar shows.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -126,7 +126,9 @@ pub struct Menu {
     pub typed: String,
     /// The number of its picture, and the name.
     pub apps: Vec<(usize, String)>,
-    pub chosen: usize,
+    pub chosen: Option<Choice>,
+    /// Whether windows still have to close before the computer turns off.
+    pub waiting: bool,
 }
 
 impl Menu {
@@ -144,7 +146,7 @@ impl Menu {
         }
         for (number, (picture, name)) in self.apps.iter().take(MENU_ROWS).enumerate() {
             let row = layout::menu_row(number + 1);
-            if number == self.chosen {
+            if self.chosen == Some(Choice::App(number)) {
                 canvas.fill(row, RAISED);
                 canvas.fill(rect(row.loc.x, row.loc.y, 3, row.size.h), ACCENT);
             }
@@ -152,6 +154,17 @@ impl Menu {
                 canvas.picture(picture, row.loc + Point::from((8, 4)));
             }
             canvas.text(font, line(row, 52), name, TEXT);
+        }
+        for (end, text, sure) in [(End::TurnOff, "Turn off", "Turn off now"), (End::Restart, "Restart", "Restart now")] {
+            let place = layout::menu_end(rows, end);
+            if end == End::TurnOff {
+                canvas.fill(rect(place.loc.x, place.loc.y - 8, MENU_WIDTH - 16, 1), RAISED);
+            }
+            if self.chosen == Some(Choice::End(end)) {
+                canvas.fill(place, RAISED);
+                canvas.fill(rect(place.loc.x, place.loc.y, 3, place.size.h), ACCENT);
+            }
+            canvas.text(font, line(place, 12), if self.waiting { sure } else { text }, TEXT);
         }
         canvas
     }
