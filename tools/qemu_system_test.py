@@ -165,8 +165,10 @@ def run(args: argparse.Namespace, directory: Path) -> str | None:
     shutil.copyfile(variables, vars_copy)
     accelerator = fastest_accelerator()
     print(f"The computer runs with {accelerator}", flush=True)
+    # The PC has 16 GiB. The stick's disk is in the memory too, in the same range as that of programs.
+    megabytes = 6144 if args.stick is None else 10240
     command = build_qemu_command("qemu-system-x86_64", args.esp.resolve(), code, vars_copy, serial_log,
-                                 network_card="rtl8139", accelerator=accelerator, megabytes=6144)
+                                 network_card="rtl8139", accelerator=accelerator, megabytes=megabytes)
     # QEMU ends when the computer turns off.
     command.remove("-no-shutdown")
     command[command.index("-monitor") + 1] = f"unix:{monitor},server=on,wait=off"
