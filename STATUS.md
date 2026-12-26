@@ -566,8 +566,8 @@ the disk, and afterwards the computer starts without the stick. `make qemu-power
 `make system` makes the system for the PC, with the desktop and Firefox ([docs/SYSTEM.md](docs/SYSTEM.md)), and
 `make system-test` installs it from a USB stick (`make install-stick`), starts it from the disk and uses it with mouse and
 keyboard. It also starts it from a stick that leaves the computer's disk alone (`make desktop-stick`).
-Missing: Discord and Steam in it, the time zone, newer versions of its programs,
-and a trial on the target PC.
+Discord and Steam come from their makers when someone starts them for the first time.
+Missing: the time zone, newer versions of its programs, and a trial on the target PC.
 
 **Test:** Project Rust installs from USB and boots to the desktop on the
 HP Pavilion TG01-2260xt.

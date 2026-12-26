@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Steam
+Exec=/bin/sh /usr/lib/project-rust/program steam
+Icon=/home/me/.local/share/Steam/public/steam_tray_posix.png

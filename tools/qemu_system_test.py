@@ -2,9 +2,11 @@
 """Start the system of the PC, and use it only as its owner can: with mouse, keyboard and screen.
 
 Each time the desktop has to come up by itself. A click on Firefox in the taskbar starts it, and a typed
-address has to show a page of this test. "Turn off" in the launcher then has to end QEMU, and the disk
+address has to show a page of this test. On the installed system, clicks on Discord and Steam have to fetch them from
+their makers, and show where someone signs in. "Turn off" in the launcher then has to end QEMU, and the disk
 has to be free of errors. A USB stick installs the system first, on a disk like that of the PC. Then it starts
-twice from only this disk, and the second start finds what the first one has left behind. With `--stick` it starts once from a USB stick, which may not change the computer's disk.
+twice from only this disk, and the second start finds what the first one has left behind. With `--stick` it starts
+once from a USB stick, which may not change the computer's disk.
 """
 from __future__ import annotations
 
@@ -21,7 +23,9 @@ import time
 
 from ovmf_firmware import resolve_ovmf_pair
 from qemu_boot_test import _read_log, _stop_process, build_qemu_command, fastest_accelerator, nvme_image_path
-from qemu_debian_test import PageServer, last_lines, middle_of, page_fault, take_picture, tell_qemu
+from qemu_debian_test import (
+    PageServer, discord_answers, last_lines, login_fault, middle_of, page_fault, sign_in_fault, take_picture, tell_qemu,
+)
 from qemu_power_test import DISK_SIZE, INSTALLED, QUESTION, SYSTEM_PLACE
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +35,7 @@ BAR = b"\x1b\x1f\x25"
 BACKGROUND = b"\x10\x13\x17"
 # The begin of a disk that belongs to another system.
 FOREIGN = b"\xff" * (4 << 20)
-# The installation may take so many times as long as another step.
+# The installation may take so many times as long as another step, and so may the first start of Discord and Steam.
 INSTALLATION = 5
 
 
@@ -87,7 +91,32 @@ class Computer:
         return fault
 
 
-def use(computer: Computer, process: subprocess.Popen, patience: float) -> str | None:
+def close(computer: Computer, patience: float) -> str | None:
+    """End the program in front with its own keys. Returns what went wrong."""
+    computer.type(["ctrl-q"])
+    fault = computer.wait(desktop_fault, time.monotonic() + patience)
+    return None if fault is None else f"its window does not close: {fault}"
+
+
+def use_fetched(computer: Computer, patience: float, steam: bool) -> str | None:
+    """Start Discord and Steam, which are fetched if they are not there. Returns what went wrong."""
+    programs = [("Discord", 120, login_fault)] if discord_answers() else []
+    if steam:
+        programs.append(("Steam", 168, sign_in_fault))
+    for name, place, fault_of in programs:
+        start = time.monotonic()
+        computer.click(place, 24)
+        fault = computer.wait(fault_of, start + INSTALLATION * patience)
+        if fault is not None:
+            return f"{name} does not show where someone signs in: {fault}"
+        print(f"{name} showed where someone signs in after {time.monotonic() - start:.1f} s", flush=True)
+        # Steam comes last, and is still there when the computer turns off.
+        if name != "Steam" and (fault := close(computer, patience)) is not None:
+            return f"{name}: {fault}"
+    return None
+
+
+def use(computer: Computer, process: subprocess.Popen, patience: float, fetched: bool, steam: bool) -> str | None:
     """One start of the computer, until it is off. Returns what went wrong."""
     start = time.monotonic()
     fault = computer.wait(desktop_fault, start + patience)
@@ -113,6 +142,11 @@ def use(computer: Computer, process: subprocess.Popen, patience: float) -> str |
     if fault is not None:
         return fault
     print(f"Firefox showed the page after {time.monotonic() - start:.1f} s", flush=True)
+    if fetched:
+        fault = close(computer, patience)
+        fault = f"Firefox: {fault}" if fault is not None else use_fetched(computer, patience, steam)
+        if fault is not None:
+            return fault
     start = time.monotonic()
     # The launcher, and in its last row "Turn off".
     computer.click(24, 24)
@@ -208,7 +242,8 @@ def run(args: argparse.Namespace, directory: Path) -> str | None:
         return fault
 
     def use_desktop(computer: Computer, process: subprocess.Popen) -> str | None:
-        return use(computer, process, args.timeout)
+        # Steam does not fit into the stick's disk, and gives up on its browser if the computer is too slow.
+        return use(computer, process, args.timeout, args.stick is None, accelerator == "kvm")
 
     if args.stick is not None:
         return start(use_desktop) or (None if foreign(disk) == before else "the computer's own disk has changed")
