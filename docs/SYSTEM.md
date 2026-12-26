@@ -47,7 +47,8 @@ twice from only this disk. It has no serial console, so the test can only look a
 press keys. The desktop has to come up, a click has to start Firefox, and a typed address has to show a page. Clicks on
 Discord and Steam then have to end with their sign-in windows: at the first start after fetching them, at the second from the
 disk. Discord is left out if its servers do not answer the test's computer, and Steam without a real processor, because it is
-too slow then. "Turn off" has to end QEMU and leave a disk without errors. The Debian test ([DEBIAN_TEST.md](DEBIAN_TEST.md)) adds more programs to the
+too slow then. The test's computer has 10 GiB of memory: with 6, Steam crashes while it unpacks itself next to Firefox and
+Discord. "Turn off" has to end QEMU and leave a disk without errors. The Debian test ([DEBIAN_TEST.md](DEBIAN_TEST.md)) adds more programs to the
 same system and tests them.
 
 ## Installing it
