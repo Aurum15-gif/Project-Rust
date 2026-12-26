@@ -338,6 +338,7 @@ as_nobody() {
         HOME="$FETCHED/home" "$@")
 }
 as_nobody sh "$FETCHED/program" discord fetch
+as_nobody mkdir -p .config/discord
 as_nobody .local/lib/discord/updater_bootstrap "$FETCHED/home/.config/discord" stable --distribution app --no-gui
 test -x "$(echo "$FETCHED"/home/.config/discord/app-*/Discord)"
 as_nobody sh "$FETCHED/program" steam fetch
