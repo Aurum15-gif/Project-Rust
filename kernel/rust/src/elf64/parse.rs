@@ -144,10 +144,6 @@ fn file_range(offset: u64, size: u64, image_size: u64) -> Status {
     Ok(())
 }
 
-fn byte(image: &[u8], offset: u64) -> Result<u8, u32> {
-    usize::try_from(offset).ok().and_then(|at| image.get(at).copied()).ok_or(STATUS_BOUNDS)
-}
-
 fn identification(image: &[u8]) -> Status {
     let ident = bytes::<9>(image, 0)?;
     if ident[..4] != [0x7F, b'E', b'L', b'F']
@@ -198,48 +194,23 @@ fn dynamic_load_bias(image: &[u8], elf: &Header) -> Result<u64, u32> {
     Ok(bias)
 }
 
-/// The components of an absolute, NUL-terminated interpreter path hold no
-/// NUL and none is `.` or `..`.
-fn interpreter_path_valid(image: &[u8], offset: u64, size: u64) -> Result<bool, u32> {
-    let end = size - 1; // excluding the final NUL
-    let mut start = 1u64;
-    loop {
-        let mut cursor = start;
-        while cursor < end {
-            match byte(image, offset + cursor)? {
-                0 => return Ok(false),
-                b'/' => break,
-                _ => cursor += 1,
-            }
-        }
-        let length = cursor - start;
-        let first = if length > 0 { byte(image, offset + start)? } else { 0 };
-        if (length == 1 && first == b'.')
-            || (length == 2 && first == b'.' && byte(image, offset + start + 1)? == b'.')
-        {
-            return Ok(false);
-        }
-        if cursor >= end {
-            return Ok(true);
-        }
-        start = cursor + 1;
-    }
+/// Whether `path`, the bytes of a `PT_INTERP`, is absolute and ends with its only
+/// NUL, and no component is `.` or `..`.
+pub fn is_interpreter_path(path: &[u8]) -> bool {
+    let [b'/', components @ .., 0] = path else { return false };
+    components.split(|&byte| byte == b'/').all(|name| {
+        !matches!(name, [b'.'] | [b'.', b'.']) && name.iter().all(|&byte| byte != 0)
+    })
 }
 
-fn interpreter(image: &[u8], image_size: u64, plan: &mut LoadPlan, header: &Phdr) -> Status {
+fn interpreter(image_size: u64, plan: &mut LoadPlan, header: &Phdr) -> Status {
     let size = header.filesz;
     if plan.interpreter_size != 0 || !(2..=MAX_INTERPRETER_BYTES).contains(&size) || size != header.memsz {
         return Err(STATUS_INVALID);
     }
     file_range(header.offset, size, image_size)?;
-    if byte(image, header.offset)? != b'/' || byte(image, header.offset + size - 1)? != 0 {
-        return Err(STATUS_INVALID);
-    }
     plan.interpreter_offset = header.offset;
     plan.interpreter_size = size;
-    if !interpreter_path_valid(image, header.offset, size)? {
-        return Err(STATUS_INVALID);
-    }
     Ok(())
 }
 
@@ -403,7 +374,7 @@ fn parse(image: &[u8], image_size: u64, plan: &mut LoadPlan) -> Status {
                 accepted += 1;
             }
             PT_DYNAMIC => dynamic(plan, &header, image_size)?,
-            PT_INTERP => interpreter(image, image_size, plan, &header)?,
+            PT_INTERP => interpreter(image_size, plan, &header)?,
             // PT_TLS only describes the thread-local template inside a load
             // segment; libc installs the thread pointer itself.
             _ => {}
@@ -420,21 +391,31 @@ fn parse(image: &[u8], image_size: u64, plan: &mut LoadPlan) -> Status {
         metadata_covered(plan, segments)?;
     }
     plan.segment_count = accepted as u32;
+    plan.image_size = image_size;
     Ok(())
 }
 
 /// Build `plan` from `image`; see the module documentation.
 pub fn build_plan(image: &[u8], plan: &mut LoadPlan) -> u32 {
-    build_plan_from_head(image, image.len() as u64, plan)
+    build(plan, |plan| {
+        parse(image, image.len() as u64, plan)?;
+        let path = image.get(plan.interpreter_offset as usize..)
+            .and_then(|rest| rest.get(..plan.interpreter_size as usize)).ok_or(STATUS_BOUNDS)?;
+        if path.is_empty() || is_interpreter_path(path) { Ok(()) } else { Err(STATUS_INVALID) }
+    })
 }
 
-/// Build `plan` from the first bytes of a file of `image_size` bytes. They
-/// must include the program headers and the interpreter's path.
+/// Build `plan` from the first bytes of a file of `image_size` bytes. They must
+/// include the program headers. The caller reads the interpreter's path, which can
+/// be anywhere in the file, and checks it with [`is_interpreter_path`].
 pub fn build_plan_from_head(image: &[u8], image_size: u64, plan: &mut LoadPlan) -> u32 {
+    build(plan, |plan| parse(image, image_size, plan))
+}
+
+fn build(plan: &mut LoadPlan, parse: impl FnOnce(&mut LoadPlan) -> Status) -> u32 {
     *plan = LoadPlan::default();
-    match parse(image, image_size, plan) {
+    match parse(plan) {
         Ok(()) => {
-            plan.image_size = image_size;
             plan.flags = PLAN_FLAG_VALID;
             STATUS_OK
         }
@@ -597,6 +578,18 @@ mod tests {
         for good in [&b"/\0"[..], b"//lib//ld.so\0", b"/lib/.ld\0", b"/lib/.../ld\0", b"/lib/\0"] {
             assert_eq!(parse_into(&pie_image(good)).0, STATUS_OK, "{:?}", core::str::from_utf8(good));
         }
+    }
+
+    #[test]
+    fn the_interpreters_path_can_lie_behind_the_first_part_of_the_file() {
+        // `patchelf` moves it to the end.
+        let bytes = pie_image(INTERP);
+        let (mut whole, mut head) = (LoadPlan::default(), LoadPlan::default());
+        assert_eq!(build_plan(&bytes, &mut whole), STATUS_OK);
+        assert_eq!(build_plan_from_head(&bytes[..0x300], bytes.len() as u64, &mut head), STATUS_OK);
+        assert_eq!(head, whole);
+        // Even so it is in the file.
+        assert_eq!(build_plan_from_head(&bytes[..0x300], 0x310, &mut head), STATUS_BOUNDS);
     }
 
     fn narrow_image(image_type: u16, entry: u32, headers: &[Header]) -> Vec<u8> {
