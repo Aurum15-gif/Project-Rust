@@ -27,7 +27,15 @@ press keys. The desktop has to come up, a click has to start Firefox, a typed ad
 to end QEMU and leave a disk without errors. The Debian test ([DEBIAN_TEST.md](DEBIAN_TEST.md)) adds more programs to the
 same system and tests them.
 
-Missing:
+## Trying it from a USB stick
+
+`make desktop-stick` makes files for a stick with an empty FAT32 file system. The PC starts the desktop from it, with
+the whole system in memory ([STARTUP.md](STARTUP.md#a-disk-in-memory)), and its own disk stays as it is. The system
+takes about 2 GiB of the memory. One of them is free for what programs write, and is lost when the computer turns off.
+Secure Boot has to be off. `make system-test` starts such a stick too, next to a disk of another system, which has to be the
+same afterwards. Each run on `main` in GitHub Actions hands out these files for 14 days, as `desktop-stick`.
+
+## What is missing
 
 - Discord and Steam. They may not be handed out with this system, which has to fetch them from their makers.
 - The time zone, which is UTC, and setting the clock from the network.

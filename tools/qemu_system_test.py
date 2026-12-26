@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Start the system of the PC twice, and use it only as its owner can: with mouse, keyboard and screen.
+"""Start the system of the PC, and use it only as its owner can: with mouse, keyboard and screen.
 
 Each time the desktop has to come up by itself. A click on Firefox in the taskbar starts it, and a typed
 address has to show a page of this test. "Turn off" in the launcher then has to end QEMU, and the disk
-has to be free of errors. The second start finds what the first one has left behind.
+has to be free of errors. It starts twice from its disk, and the second start finds what the first one has
+left behind. With `--stick` it starts once from a USB stick, which may not change the computer's disk.
 """
 from __future__ import annotations
 
@@ -27,6 +28,8 @@ TURNED_OFF = "Project Rust: turning the computer off"
 # The colors of the taskbar and of the empty desktop above it.
 BAR = b"\x1b\x1f\x25"
 BACKGROUND = b"\x10\x13\x17"
+# The begin of a disk that belongs to another system.
+FOREIGN = b"\xff" * (4 << 20)
 
 
 def desktop_fault(picture: bytes) -> str | None:
@@ -121,17 +124,43 @@ def use(computer: Computer, process: subprocess.Popen, patience: float) -> str |
     return None
 
 
+def prepare_disk(args: argparse.Namespace, disk: Path) -> None:
+    """Install the system on the computer's disk."""
+    # Most of the disk is empty, and stays so in the copy.
+    subprocess.run(["cp", "--sparse=always", args.image, disk], check=True)
+    put_program(disk, args.desktop.resolve())
+    with disk.open("r+b") as stream:
+        stream.write(NVME_IMAGE_SIGNATURE)
+
+
+def make_stick(files: Path, stick: Path) -> None:
+    """A stick with FAT32 that holds these files. QEMU's own directories are too small for them."""
+    with stick.open("wb") as stream:
+        stream.truncate(8_000_000_000 // 512 * 512)
+    subprocess.run(["mformat", "-F", "-i", stick, "::"], check=True)
+    subprocess.run(["mcopy", "-s", "-i", stick, files / "EFI", "::"], check=True)
+
+
+def foreign(disk: Path) -> tuple[bytes, int]:
+    """What another system's disk holds, to see whether anything has changed it."""
+    with disk.open("rb") as stream:
+        return stream.read(len(FOREIGN)), os.stat(disk).st_blocks
+
+
 def run(args: argparse.Namespace, directory: Path) -> str | None:
     """What went wrong, or None."""
     code, variables, detail = resolve_ovmf_pair()
     if code is None or variables is None:
         return detail
     disk = nvme_image_path(directory)
-    # Most of the disk is empty, and stays so in the copy.
-    subprocess.run(["cp", "--sparse=always", args.image, disk], check=True)
-    put_program(disk, args.desktop.resolve())
-    with disk.open("r+b") as stream:
-        stream.write(NVME_IMAGE_SIGNATURE)
+    if args.stick is None:
+        prepare_disk(args, disk)
+    else:
+        make_stick(args.stick, directory / "stick")
+        with disk.open("wb") as stream:
+            stream.write(FOREIGN)
+            stream.truncate(1 << 30)
+        before = foreign(disk)
     vars_copy, monitor, serial_log = directory / "OVMF_VARS.fd", directory / "monitor", directory / "serial.log"
     shutil.copyfile(variables, vars_copy)
     accelerator = fastest_accelerator()
@@ -141,7 +170,10 @@ def run(args: argparse.Namespace, directory: Path) -> str | None:
     # QEMU ends when the computer turns off.
     command.remove("-no-shutdown")
     command[command.index("-monitor") + 1] = f"unix:{monitor},server=on,wait=off"
-    for number in ("first", "second"):
+    if args.stick is not None:
+        loader = next(at for at, word in enumerate(command) if "file=fat:" in word)
+        command[loader] = f"format=raw,file={directory / 'stick'}"
+    for number in ("first", "second") if args.stick is None else ("stick's",):
         serial_log.unlink(missing_ok=True)
         monitor.unlink(missing_ok=True)
         with args.serial_log.with_suffix(".stderr").open("wb") as stderr:
@@ -161,6 +193,8 @@ def run(args: argparse.Namespace, directory: Path) -> str | None:
         shutil.copyfile(serial_log, args.serial_log)
         if fault is None and TURNED_OFF not in _read_log(args.serial_log):
             fault = "QEMU ended, but the computer did not turn off"
+        if args.stick is not None:
+            return fault or (None if foreign(disk) == before else "the computer's own disk has changed")
         if fault is None:
             check = subprocess.run(["e2fsck", "-fn", disk], capture_output=True, text=True)
             fault = None if check.returncode == 0 else f"the disk has errors: {check.stdout}"
@@ -177,6 +211,7 @@ def main() -> int:
     parser.add_argument("--esp", type=Path, default=ROOT / "build/esp")
     parser.add_argument("--image", type=Path, default=ROOT / ".debian-fixture/system.img")
     parser.add_argument("--desktop", type=Path, default=ROOT / "desktop/target/release/project-rust-desktop")
+    parser.add_argument("--stick", type=Path, help="start from a stick with these files (make_desktop_stick.sh)")
     parser.add_argument("--timeout", type=float, default=120, help="how long each step may take")
     parser.add_argument("--serial-log", type=Path, default=ROOT / "build/system-test.serial.log")
     args = parser.parse_args()
