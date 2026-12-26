@@ -17,14 +17,10 @@ fixture; remove the cache separately when desired.
 The 8 GiB ext4 fixture uses Debian bookworm amd64 minbase at archive snapshot
 20250115T000000Z, with stock sysvinit, getty, login, shell, udev, Xwayland, weston, Firefox ESR,
 PipeWire, WirePlumber, alsa-utils and Wine binaries. Mesa is newer, from bookworm-backports of the same
-snapshot. Only the fixture configuration is changed: /init points to /sbin/init, inittab
-runs `/etc/device-news` and starts a serial getty, and a disposable non-root account is
-provisioned. `device-news` lets `udevadm monitor` listen for news about the screen while
-`udevadm trigger` announces all devices. Then it starts Debian's udev service and lets
-it look at the screen, the sound card, the keyboard and the mouse. `/etc/window` starts Project
-Rust's desktop ([DESKTOP.md](DESKTOP.md)) and a program that draws in a window all the
-time. They and Firefox run as the disposable account, which the groups `video`,
-`input` and `audio` let use the screen, the input devices and the sound card. When the test names a page in `/tmp/page`, `/etc/sound-service`
+snapshot. It is the system of the PC ([SYSTEM.md](SYSTEM.md)) with more programs, checks in `/etc`, a serial getty and a password for its
+user. Before the system starts, `/etc/device-news` lets `udevadm monitor` listen for news about the screen while
+`udevadm trigger` announces all devices. In place of the system's own `session`, a program draws in a window
+beside Project Rust's desktop all the time. When the test names a page in `/tmp/page`, the system's `session`
 starts PipeWire, which owns the sound card from then on, and Firefox takes that program's
 place. `/etc/resolv.conf` leads to `/proc/net/pnp`, where the kernel names the name
 servers. The image pins the package source and filesystem geometry/IDs, but password
@@ -39,7 +35,7 @@ the copy, so the image does not depend on it; it never modifies the source image
 shell prompt. There `udevadm` has to find the screen through `/sys`, with the same
 library that window programs use. The news from the start must be about the screen and
 not about input devices. Debian's udev service must have marked the keyboard and the
-mouse as such; if not, the end of its log is shown. A program must have lost the
+mouse as such; if not, its log is shown. A program must have lost the
 keyboard after `EVIOCREVOKE`. `/etc/process-check` compares what `/proc` says about
 running programs with the truth. `/etc/copy-check` copies a file of 700 MB, more than the memory for
 files has room for, and compares both. Then follows a printf command whose literal text does
@@ -103,7 +99,7 @@ must have many colors and change, or the test ends with NO_DIRECT3D. It runs twi
 Direct3D on to OpenGL first, and then to Vulkan, as Proton does.
 
 At the end QEMU clicks "Turn off" in the launcher. The desktop closes the open windows and ends,
-`/etc/window` calls Debian's own `poweroff`, and QEMU must end by itself within two minutes, or the
+the system calls Debian's own `poweroff`, and QEMU must end by itself within two minutes, or the
 test ends with NOT_TURNED_OFF.
 
 Kernel READY alone, a timeout, a failed login, or a missing fixture

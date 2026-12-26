@@ -563,7 +563,10 @@ microphone and sound at its USB ports. The screen then
 shows the messages, and `make usb-stick` makes the files for a stick that tries the graphics card.
 `tools/make_install_stick.sh` makes the files for a stick that installs a system. It asks before it erases
 the disk, and afterwards the computer starts without the stick. `make qemu-power-test` does this with a small system.
-Missing: installing the desktop with its programs, and a trial on the target PC.
+`make system` makes the system for the PC, with the desktop and Firefox ([docs/SYSTEM.md](docs/SYSTEM.md)), and
+`make system-test` starts it and uses it with mouse and keyboard.
+Missing: installing this system from the stick, Discord and Steam in it, the time zone, newer versions of its programs,
+and a trial on the target PC.
 
 **Test:** Project Rust installs from USB and boots to the desktop on the
 HP Pavilion TG01-2260xt.

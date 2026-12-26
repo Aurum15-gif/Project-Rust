@@ -310,7 +310,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .debian-fixture/nvme-ext4-debian.img
-          key: debian-image-${{ hashFiles('tools/make_debian_ext4_fixture.sh') }}
+          key: debian-image-${{ hashFiles('tools/make_debian_ext4_fixture.sh', 'tools/debian_system.sh', 'system/**') }}
 
       # The other jobs emulate the processor. Here a real one runs the kernel, which
       # is much faster. Without it, this test emulates, too.
@@ -370,11 +370,69 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+  system:
+    name: Start the system of the PC
+    needs: [build, desktop-program]
+    if: needs.build.outputs.boot == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Install native toolchain and VM firmware
+        run: sudo env APT_ACQUIRE_TIMEOUT=30 tools/bootstrap_toolchain.sh --apply
+
+      - name: Get the kernel that this run built
+        uses: actions/download-artifact@v4
+        with:
+          name: kernel
+          path: build
+
+      - name: Get the desktop that this run built
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-program
+          path: desktop/target/release
+
+      - name: Reuse the built file system
+        id: system
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: .debian-fixture/system.img
+          key: system-image-${{ hashFiles('tools/make_system.sh', 'tools/debian_system.sh', 'system/**') }}
+
+      - name: Make the file system
+        if: steps.system.outputs.cache-hit != 'true'
+        run: |
+          sudo env APT_ACQUIRE_TIMEOUT=30 BOOTSTRAP_INCLUDE_DEBIAN_FIXTURE=1 tools/bootstrap_toolchain.sh --apply
+          sudo make system
+          sudo chown -R "$(id -u):$(id -g)" .debian-fixture
+
+      - name: Allow the use of hardware virtualization
+        run: if [[ -e /dev/kvm ]]; then sudo chmod 666 /dev/kvm; fi
+
+      - name: Use the desktop and Firefox, twice
+        timeout-minutes: 15
+        run: python3 tools/qemu_system_test.py
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: system-logs
+          path: build/system-test.*
+          if-no-files-found: ignore
+          retention-days: 1
+
   # `main` requires this job by its name. It must always run: GitHub counts a
   # skipped job as passed.
   native-build-and-boot:
     name: Assemble, link, and boot with OVMF
-    needs: [build, host, desktop-program, start-up, disk, desktop]
+    needs: [build, host, desktop-program, start-up, disk, desktop, system]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -382,11 +440,11 @@ jobs:
       - name: Require that every selected job passed
         env:
           SOURCE: ${{ needs.build.result }} ${{ needs.host.result }} ${{ needs.desktop-program.result }}
-          EMULATOR: ${{ needs.start-up.result }} ${{ needs.disk.result }} ${{ needs.desktop.result }}
+          EMULATOR: ${{ needs.start-up.result }} ${{ needs.disk.result }} ${{ needs.desktop.result }} ${{ needs.system.result }}
           BOOT: ${{ needs.build.outputs.boot }}
         run: |
           expected=success
           # Only a change that cannot affect the kernel skips the emulator.
           if [[ "$BOOT" == false ]]; then expected=skipped; fi
           echo "source: $SOURCE; emulator: $EMULATOR, expected: $expected"
-          [[ "$SOURCE" == "success success success" && "$EMULATOR" == "$expected $expected $expected" ]]
+          [[ "$SOURCE" == "success success success" && "$EMULATOR" == "$expected $expected $expected $expected" ]]

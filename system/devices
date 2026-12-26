@@ -1,0 +1,12 @@
+# Clean up after the last start, and let Debian's service for devices look at each of them once.
+# What programs keep here only while they run is on the disk, because nothing mounts a memory disk.
+# The first program listens at /run/initctl.
+find /run /tmp /dev/shm -mindepth 1 ! -path /run/initctl -delete
+install -d -m 1777 /run/lock
+/lib/systemd/systemd-udevd > /run/device-log 2>&1 &
+for second in 1 2 3 4 5 6 7 8 9 10; do
+    udevadm control --ping >> /run/device-news 2>&1 && break
+    sleep 1
+done
+udevadm trigger --action=add --subsystem-match=input --subsystem-match=drm --subsystem-match=sound >> /run/device-news 2>&1
+udevadm settle --timeout=60 >> /run/device-news 2>&1

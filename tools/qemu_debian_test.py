@@ -85,8 +85,8 @@ def last_lines(log: Path, count: int = 80) -> str:
 # The last program asks what Debian's service for devices found out.
 COMMAND = (
     b"udevadm info -q property -n /dev/dri/card0 | grep -x SUBSYSTEM=drm"
-    b" && { grep -qx DEVNAME=/dev/dri/card0 /run/device-news"
-    b" && ! grep -qx SUBSYSTEM=input /run/device-news || { cat /run/device-news; false; }; }"
+    b" && { grep -qx DEVNAME=/dev/dri/card0 /var/device-news"
+    b" && ! grep -qx SUBSYSTEM=input /var/device-news || { cat /var/device-news; false; }; }"
     b" && sh /etc/device-check && sh /etc/process-check && sh /etc/copy-check && sh /etc/narrow-check"
     b" && printf 'PA_DEBIAN_%s\\n' 'LOGIN_OK'\n"
 )
@@ -516,7 +516,7 @@ class LoginSession:
     def feed(self, data: bytes) -> bytes | None:
         self.pending += data.replace(b"\r", b"")
         if self.state == "LOGIN_NOT_REACHED":
-            pattern, next_state, reply = LOGIN, "PASSWORD_NOT_REACHED", b"stage7\n"
+            pattern, next_state, reply = LOGIN, "PASSWORD_NOT_REACHED", b"me\n"
         elif self.state == "PASSWORD_NOT_REACHED":
             pattern, next_state, reply = PASSWORD, "SHELL_NOT_REACHED", b"rust-test\n"
         elif self.state == "SHELL_NOT_REACHED":
