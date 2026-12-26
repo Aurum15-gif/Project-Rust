@@ -415,9 +415,19 @@ jobs:
       - name: Allow the use of hardware virtualization
         run: if [[ -e /dev/kvm ]]; then sudo chmod 666 /dev/kvm; fi
 
-      - name: Use the desktop and Firefox, twice
-        timeout-minutes: 15
-        run: python3 tools/qemu_system_test.py
+      # The stick of the installer runs BusyBox.
+      - name: Reuse the downloaded BusyBox source
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: build/downloads/busybox-*.tar.bz2
+          key: busybox-source-${{ hashFiles('tools/build_busybox_fixture.sh') }}
+
+      - name: Install the system from a USB stick, and use the desktop and Firefox twice
+        timeout-minutes: 20
+        run: |
+          make install-stick
+          python3 tools/qemu_system_test.py
 
       - name: Start the same system from a USB stick
         timeout-minutes: 10

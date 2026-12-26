@@ -60,7 +60,7 @@ disk after both kinds of start.
 
 ## An installed disk
 
-`tools/make_install_stick.sh SYSTEM STICK` makes the files for a USB stick that installs an ext4 file system
+`tools/make_install_stick.sh SYSTEM STICK [DESKTOP]` makes the files for a USB stick that installs an ext4 file system
 with a system. The stick starts from a disk in memory, and its `/init` runs `installer DISK EFI SYSTEM`
 (`installer/main.rs`). That asks first, and only the typed word `ERASE` lets it go on. It reads the
 keyboard from `/dev/input`, because no terminal takes its keys. Then it replaces everything on a disk with a table of partitions (GPT) and two

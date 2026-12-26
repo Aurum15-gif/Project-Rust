@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# Make the files for a USB stick that installs a system: `make_install_stick.sh SYSTEM STICK`.
-# SYSTEM is an ext4 file system. Copied to an empty FAT32 stick, the contents of the new directory
+# Make the files for a USB stick that installs a system: `make_install_stick.sh SYSTEM STICK [DESKTOP]`.
+# SYSTEM is an ext4 file system, which gets the program DESKTOP of build_desktop.sh. Copied to an empty FAT32 stick, the contents of the new directory
 # STICK start Project Rust with its disk in memory, and the installer. Needs
-# `make native-build busybox-fixture`, e2fsprogs, gzip and rustc.
+# `make native-build`, `tools/build_busybox_fixture.sh --program`, e2fsprogs, gzip and rustc.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SYSTEM="$1"
 STICK="$2"
+DESKTOP="${3:-}"
 LIBRARIES="lib/x86_64-linux-gnu"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 for file in build/esp/EFI/BOOT/BOOTX64.EFI build/busybox/busybox; do
-    [[ -s "$ROOT/$file" ]] || { printf 'Missing %s; run make native-build busybox-fixture first.\n' "$file" >&2; exit 1; }
+    [[ -s "$ROOT/$file" ]] || { printf 'Missing %s; run make native-build and tools/build_busybox_fixture.sh --program first.\n' "$file" >&2; exit 1; }
 done
 
 DISK="$WORK/disk"
@@ -33,6 +34,7 @@ cp -r "$ROOT/build/esp/EFI" "$DISK/"
 # The room that a file system keeps for growing ends at 1024 times its size. Without it there is
 # no such end.
 cp --sparse=always "$SYSTEM" "$WORK/system"
+[[ -z "$DESKTOP" ]] || "$ROOT/tools/put_desktop.sh" "$WORK/system" "$DESKTOP"
 tune2fs -O ^resize_inode "$WORK/system" > "$WORK/log"
 e2fsck -fy "$WORK/system" >> "$WORK/log" 2>&1 || [[ $? -eq 1 ]] || { cat "$WORK/log" >&2; exit 1; }
 gzip -n < "$WORK/system" > "$DISK/system.gz"

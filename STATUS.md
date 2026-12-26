@@ -564,9 +564,9 @@ shows the messages, and `make usb-stick` makes the files for a stick that tries 
 `tools/make_install_stick.sh` makes the files for a stick that installs a system. It asks before it erases
 the disk, and afterwards the computer starts without the stick. `make qemu-power-test` does this with a small system.
 `make system` makes the system for the PC, with the desktop and Firefox ([docs/SYSTEM.md](docs/SYSTEM.md)), and
-`make system-test` starts it and uses it with mouse and keyboard, also from a USB stick that leaves the computer's disk
-alone (`make desktop-stick`).
-Missing: installing this system from the stick, Discord and Steam in it, the time zone, newer versions of its programs,
+`make system-test` installs it from a USB stick (`make install-stick`), starts it from the disk and uses it with mouse and
+keyboard. It also starts it from a stick that leaves the computer's disk alone (`make desktop-stick`).
+Missing: Discord and Steam in it, the time zone, newer versions of its programs,
 and a trial on the target PC.
 
 **Test:** Project Rust installs from USB and boots to the desktop on the
