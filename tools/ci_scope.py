@@ -16,13 +16,13 @@ import sys
 CHECKS = ("host", "boot")
 
 # Paths whose change can alter what the QEMU boot tests observe.
-BOOT_PREFIXES = ("kernel/", "boot/", "drivers/", "installer/", "desktop/", ".github/workflows/")
+BOOT_PREFIXES = ("kernel/", "boot/", "drivers/", "installer/", "desktop/", "system/", ".github/workflows/")
 BOOT_FILES = {
     "build.sh", "Makefile", "tools/elf_images.py",
     "tools/fixtures/fault_probe.rs", "tools/fixtures/sound_probe.rs", "tools/fixtures/thread_probe.rs", "tools/fixtures/narrow_program.rs",
     "tools/fixtures/direct3d_probe.rs", "tools/make_windows_probe.sh", "tools/fixtures/init_probe.rs", "tools/fixtures/power_probe.rs", "tools/fixtures/disk_probe.rs", "tools/fixtures/save_probe.rs", "tools/fixtures/interpreter_probe.rs", "tools/fixtures/interpreter_probe.ld",
 }
-BOOT_TOOL_PREFIXES = ("tools/qemu_", "tools/run_qemu", "tools/ovmf_", "tools/make_", "tools/build_busybox", "tools/build_nvidia", "tools/build_desktop",
+BOOT_TOOL_PREFIXES = ("tools/qemu_", "tools/run_qemu", "tools/ovmf_", "tools/make_", "tools/debian_system", "tools/build_busybox", "tools/build_nvidia", "tools/build_desktop",
                       "tools/bootstrap_toolchain", "tools/ci_scope")
 
 

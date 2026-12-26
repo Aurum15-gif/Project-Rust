@@ -34,11 +34,11 @@ class WorkflowTests(unittest.TestCase):
             return subprocess.run(["bash", "-e", "-c", self.gate["steps"][-1]["run"]], capture_output=True,
                                   env={**os.environ, "SOURCE": source, "EMULATOR": emulator, "BOOT": boot},
                                   ).returncode == 0
-        good, tests, none = "success success success", "success success success", "skipped skipped skipped"
+        good, tests, none = " ".join(["success"] * 3), " ".join(["success"] * 4), " ".join(["skipped"] * 4)
         self.assertTrue(passes(good, tests, "true"))
         self.assertTrue(passes(good, none, "false"))
         for outcome in ("failure", "cancelled", "skipped"):
-            for place in range(3):
+            for place in range(4):
                 emulator = tests.split()
                 emulator[place] = outcome
                 self.assertFalse(passes(good, " ".join(emulator), "true"))

@@ -1,4 +1,4 @@
-.PHONY: check check-audit check-boot check-desktop check-build-transaction doctor preflight bootstrap-toolchain build native-build test boot-test qemu-user-write-return-test qemu-user-exit-status-test qemu-init-test qemu-power-test qemu-save-test qemu-ext4-test busybox-fixture busybox-test usb-stick desktop debian-fixture windows-probe debian-test debian-vulkan-test clean
+.PHONY: check check-audit check-boot check-desktop check-build-transaction doctor preflight bootstrap-toolchain build native-build test boot-test qemu-user-write-return-test qemu-user-exit-status-test qemu-init-test qemu-power-test qemu-save-test qemu-ext4-test busybox-fixture busybox-test usb-stick desktop debian-fixture system system-test windows-probe debian-test debian-vulkan-test clean
 
 # Keep the complete host-side gate, but expose bounded groups so failures can
 # be reproduced without rerunning every source/reference suite.
@@ -25,6 +25,9 @@ check-boot:
 	python3 tools/test_qemu_busybox.py
 	python3 tools/test_qemu_debian.py
 	bash -n tools/make_debian_ext4_fixture.sh
+	bash -n tools/make_system.sh
+	bash -n tools/debian_system.sh
+	for file in devices desktop session; do sh -n system/$$file || exit 1; done
 	bash -n tools/make_windows_probe.sh
 	python3 tools/test_qemu_fault_delivery.py
 	python3 tools/test_qemu_double_fault_delivery.py
@@ -113,6 +116,14 @@ desktop:
 # Stage 7 acceptance gate; the fixture is built separately with root privileges.
 debian-fixture:
 	bash tools/make_debian_ext4_fixture.sh
+
+# The system of the PC, without the desktop. Needs root, like the fixture.
+system:
+	bash tools/make_system.sh
+
+# Start that system twice and use it with mouse and keyboard.
+system-test: native-build desktop
+	python3 tools/qemu_system_test.py
 
 # The program for Windows that the Debian test runs.
 windows-probe:

@@ -1,0 +1,23 @@
+# The desktop of the only user. There is no login manager and there are no virtual terminals, so it
+# takes the devices itself; Debian's service for devices lets its groups use them. Its status tells
+# what someone chose in the launcher. Debian's own programs then end everything.
+install -d -m 700 -o me -g me /run/window
+# The server for X programs has its socket there.
+install -d -m 1777 /tmp/.X11-unix
+# WirePlumber asks systemd's library for the sessions, which looks for these.
+mkdir -p /run/systemd/seats /run/systemd/sessions /run/systemd/users /run/systemd/machines
+exec > /run/window-log 2>&1
+cd /home/me
+as_me() {
+    runuser -u me -- env HOME=/home/me PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR=/run/window WAYLAND_DISPLAY=wayland-1 \
+        DBUS_SESSION_BUS_ADDRESS=unix:path=/run/window/bus "$@"
+}
+as_me /bin/sh /usr/lib/project-rust/session &
+# The desktop is installed when a disk is made.
+as_me project-rust-desktop
+status=$?
+echo "the desktop ended with $status"
+case $status in
+    10) /sbin/poweroff ;;
+    11) /sbin/reboot ;;
+esac

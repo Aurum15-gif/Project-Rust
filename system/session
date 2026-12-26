@@ -1,0 +1,20 @@
+# What runs beside the desktop, as its user. PipeWire takes the sound card and mixes what programs
+# play. WirePlumber finds the card for it, and pipewire-pulse listens where Firefox looks for a
+# sound server.
+exec > $XDG_RUNTIME_DIR/sound-log 2>&1
+until_there() {
+    for second in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+        "$@" && return
+        sleep 1
+    done
+    echo "gave up: $*"
+}
+dbus-daemon --session --address=$DBUS_SESSION_BUS_ADDRESS --fork --nopidfile
+pipewire &
+until_there test -S $XDG_RUNTIME_DIR/pipewire-0
+wireplumber &
+pipewire-pulse &
+until_there test -S $XDG_RUNTIME_DIR/pulse/native
+# The headset has a wheel for the volume. Here every sound stays as loud as it is.
+until_there wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0
+wpctl status

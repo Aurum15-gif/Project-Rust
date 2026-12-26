@@ -1,59 +1,26 @@
 #!/usr/bin/env bash
-# Construct a stock Debian bookworm userspace from a fixed archive snapshot.
+# Make the disk of the Debian test: the system of the PC (debian_system.sh) with a way to log in,
+# more programs, and checks.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CACHE="$ROOT/.debian-fixture"
-IMAGE="$CACHE/nvme-ext4-debian.img"
-SNAPSHOT=https://snapshot.debian.org/archive/debian/20250115T000000Z/
+source "$ROOT/tools/debian_system.sh"
 # Discord's small program for Linux, which fetches the newest version of the large one.
 DISCORD=https://stable.dl2.discordapp.net/distro/app/stable/linux/x64/1.0.177/Discord.tar.gz
 DISCORD_SHA256=25b8b59c2dfd1acd04282ae5bcebfe6ef3adb626126f06e5ac7f90ffbb5c6d74
 # The newest version of Steam's client, which has no address of its own for older ones.
 STEAM=https://client-update.steamstatic.com
-if [[ "$EUID" != 0 ]]; then
-    echo 'Run sudo make debian-fixture (root is required to preserve Debian file ownership).' >&2
-    exit 1
-fi
-for tool in mmdebstrap mkfs.ext4 debugfs chroot truncate curl setpriv unzip; do
-    command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
-done
-if [[ -L "$CACHE" || ( -e "$CACHE" && ! -d "$CACHE" ) ]]; then
-    echo "Refusing non-directory or symbolic-link fixture cache: $CACHE" >&2
-    exit 1
-fi
-mkdir -p "$CACHE"
-if [[ -n "${SUDO_UID:-}" && -n "${SUDO_GID:-}" ]]; then
-    chown "$SUDO_UID:$SUDO_GID" "$CACHE"
-fi
-WORK="$(mktemp -d "$CACHE/.work.XXXXXX")"
+prepare curl setpriv unzip
 FETCHED="$(mktemp -d)"
 trap 'rm -rf "$WORK" "$FETCHED"' EXIT
-CONTENT="$WORK/root"
-# Only the newer Mesa has a Vulkan driver for the emulator's graphics card.
-FROM="[check-valid-until=no signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] $SNAPSHOT"
-export SOURCE_DATE_EPOCH=1736899200
-mmdebstrap --mode=root --architectures=amd64,i386 --variant=minbase \
-    --include=sysvinit-core,login,passwd,util-linux,libpam-modules,udev,weston,xwayland,fonts-inter,wine,wine64,wine32:i386,libgl1,mesa-vulkan-drivers,vulkan-tools,firefox-esr,chromium,bubblewrap,alsa-utils,dbus-daemon,pipewire,pipewire-pulse,wireplumber,libpulse0,libatomic1,libnotify4,libsecret-1-0,curl,ca-certificates,openssl,sqlite3:i386 \
-    --aptopt='Acquire::Check-Valid-Until "false"' \
-    --setup-hook='printf "Package: src:mesa src:libdrm\nPin: release n=bookworm-backports\nPin-Priority: 500\n" > "$1/etc/apt/preferences.d/mesa"' \
-    bookworm "$CONTENT" "deb $FROM bookworm main" "deb $FROM bookworm-backports main"
-# Configure stock init/getty/login; do not replace or patch Debian executables.
-printf 'rust\n' > "$CONTENT/etc/hostname"
-# The kernel tells the name servers there.
-ln -sf /proc/net/pnp "$CONTENT/etc/resolv.conf"
-cat > "$CONTENT/etc/inittab" <<'INITTAB'
-id:2:initdefault:
-nw:2:wait:/bin/sh /etc/device-news
-wl:2:once:/bin/sh /etc/window
-l0:0:wait:/sbin/halt -d -f -p
-l6:6:wait:/sbin/reboot -d -f
-s0:2345:respawn:/sbin/agetty -L 115200 ttyS0 vt100
-INITTAB
+make_root weston wine wine64 wine32:i386 vulkan-tools chromium alsa-utils openssl sqlite3:i386
+# The test logs in over the serial port. Before the system starts its service for devices, it listens itself.
+sed -i '/^dv:/i nw:2:wait:/bin/sh /etc/device-news' "$CONTENT/etc/inittab"
+echo 's0:2345:respawn:/sbin/agetty -L 115200 ttyS0 vt100' >> "$CONTENT/etc/inittab"
 # Debian's own programs announce the devices and listen, as root. The login test
-# looks at the result.
+# looks at the result, which must not be where the system cleans up.
 cat > "$CONTENT/etc/device-news" <<'NEWS'
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
-news=/run/device-news
+news=/var/device-news
 udevadm monitor --kernel --property --subsystem-match=drm > $news 2>&1 &
 # Wait until it listens, and then until it has written the news.
 for text in KERNEL SEQNUM; do
@@ -64,14 +31,6 @@ for text in KERNEL SEQNUM; do
     test $text = SEQNUM || udevadm trigger --action=change --subsystem-match=input --subsystem-match=drm >> $news 2>&1
 done
 kill $!
-# Debian's service for devices stays, and looks at each device once.
-/lib/systemd/systemd-udevd --debug > /run/device-log 2>&1 &
-for second in 1 2 3 4 5 6 7 8 9 10; do
-    udevadm control --ping >> $news 2>&1 && break
-    sleep 1
-done
-udevadm trigger --action=add --subsystem-match=input --subsystem-match=drm --subsystem-match=sound >> $news 2>&1
-udevadm settle --timeout=60 >> $news 2>&1
 NEWS
 # Window systems ask for these to tell a keyboard from a mouse. The login test
 # runs this.
@@ -206,9 +165,7 @@ link
 usr/bin' && test ! -e /tmp/link || { echo "wrong container: $seen"; hidden=1; }
 exit $hidden
 SANDBOX
-# Chromium loads a page without a window, and prints what its script made of it. Its
-# programs share memory through files here, where other systems mount a memory disk.
-install -d -m 1777 "$CONTENT/dev/shm"
+# Chromium loads a page without a window, and prints what its script made of it.
 cat > "$CONTENT/etc/chromium.html" <<'PAGE'
 <!DOCTYPE html><title>Test page</title><p id="sum">nothing</p>
 <script>let sum = 0; for (let i = 0; i < 100000; i++) sum += i; document.getElementById("sum").textContent = "the script counted to " + sum;</script>
@@ -223,33 +180,7 @@ cat /tmp/page-text
 tail -n 40 /tmp/chromium-log
 exit 1
 CHROMIUM
-# The desktop shows the window of a program that keeps drawing. There
-# is no login manager and there are no virtual terminals, so it takes the devices
-# itself. Debian's service for devices lets these two groups use them. Its status tells what
-# someone chose in the launcher. Debian's own programs then end everything.
-cat > "$CONTENT/etc/window" <<'WINDOW'
-install -d -m 700 -o stage7 -g stage7 /run/window
-# The server for X programs has its socket there.
-install -d -m 1777 /tmp/.X11-unix
-# WirePlumber asks systemd's library for the sessions, which looks for these.
-mkdir -p /run/systemd/seats /run/systemd/sessions /run/systemd/users /run/systemd/machines
-exec > /run/window-log 2>&1
-runuser -u stage7 -- /bin/sh /etc/window-user &
-# The test puts Project Rust's desktop here.
-runuser -u stage7 -- env HOME=/home/stage7 XDG_RUNTIME_DIR=/run/window WAYLAND_DISPLAY=wayland-1 project-rust-desktop
-status=$?
-echo "the desktop ended with $status"
-case $status in
-    10) /sbin/poweroff ;;
-    11) /sbin/reboot ;;
-esac
-WINDOW
-# Debian's login programs let this user's programs ask for these priorities, as the
-# package of PipeWire recommends for sound. The login test runs the check.
-cat > "$CONTENT/etc/security/limits.d/90-sound.conf" <<'LIMITS'
-stage7 - rtprio 95
-stage7 - nice -11
-LIMITS
+# The login test runs this.
 cat > "$CONTENT/etc/priority-check" <<'PRIORITY'
 for stat in /proc/[0-9]*/task/[0-9]*/stat; do
     process=${stat%/task/*}
@@ -261,28 +192,10 @@ for stat in /proc/[0-9]*/task/[0-9]*/stat; do
 done
 exit 1
 PRIORITY
-# PipeWire takes the sound card and mixes what programs play. WirePlumber finds the
-# card for it, and pipewire-pulse listens where Firefox looks for a sound server.
-cat > "$CONTENT/etc/sound-service" <<'SERVICE'
-until_there() {
-    for second in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-        "$@" && return
-        sleep 1
-    done
-    echo "gave up: $*"
-}
-export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
-dbus-daemon --session --address=$DBUS_SESSION_BUS_ADDRESS --fork --nopidfile
-pipewire &
-until_there test -S $XDG_RUNTIME_DIR/pipewire-0
-wireplumber &
-pipewire-pulse &
-until_there test -S $XDG_RUNTIME_DIR/pulse/native
-# The test compares the frames, so they have to stay as loud as they are.
-until_there wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0
-wpctl status
-SERVICE
-cat > "$CONTENT/etc/window-user" <<'WINDOW'
+# The test needs the sound card for other programs first. So this runs beside the desktop, which
+# shows the window of a program that keeps drawing, and later starts what the system has there.
+mv "$CONTENT/usr/lib/project-rust/session" "$CONTENT/etc/system-session"
+cat > "$CONTENT/usr/lib/project-rust/session" <<'WINDOW'
 id
 ls -l /dev/dri /dev/input
 # EVIOCREVOKE takes the keyboard away from this program: reading then fails with
@@ -290,9 +203,6 @@ ls -l /dev/dri /dev/input
 perl -e 'open(my $keyboard, "<", "/dev/input/event0") or die $!;
     ioctl($keyboard, 0x40044591, 0) or die $!;
     print defined(sysread($keyboard, my $event, 24)) ? "still there" : "taken away: " . ($! + 0), "\n"'
-export PATH=/usr/bin:/bin HOME=/home/stage7
-cd
-export XDG_RUNTIME_DIR=/run/window WAYLAND_DISPLAY=wayland-1
 for second in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     test -S $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY && break
     sleep 1
@@ -301,7 +211,7 @@ weston-simple-shm &
 # Later the login test names a page here, for a browser.
 until test -s /tmp/page; do sleep 1; done
 kill $!
-sh /etc/sound-service > $XDG_RUNTIME_DIR/sound-log 2>&1
+sh /etc/system-session
 MOZ_ENABLE_WAYLAND=1 firefox-esr "$(cat /tmp/page)"
 echo "the browser ended with $?"
 WINDOW
@@ -421,9 +331,8 @@ cat /tmp/wine-version .wine/drive_c/note.txt
 tail -n 40 /tmp/wine-log
 exit 1
 WINE
-chroot "$CONTENT" /usr/sbin/useradd -m -s /bin/sh -G video,render,input,audio stage7
 # Disposable local QEMU-only account; no network or host credentials.
-printf 'stage7:rust-test\n' | chroot "$CONTENT" /usr/sbin/chpasswd
+printf 'me:rust-test\n' | chroot "$CONTENT" /usr/sbin/chpasswd
 # Discord installs itself in the home of its user.
 curl -fsSL --retry 3 "$DISCORD" -o "$FETCHED/discord.tar.gz"
 sha256sum --check --quiet <<< "$DISCORD_SHA256  $FETCHED/discord.tar.gz"
@@ -434,8 +343,8 @@ chown -R nobody: "$FETCHED"
 (cd "$FETCHED/home" && setpriv --reuid=nobody --regid=nogroup --clear-groups env HOME="$FETCHED/home" \
     "$updater" "$FETCHED/home/.config/discord" stable --distribution app --no-gui)
 test -x "$(echo "$FETCHED"/home/.config/discord/app-*/Discord)"
-cp -a "$FETCHED/home/.config" "$CONTENT/home/stage7/"
-chown -R --reference="$CONTENT/home/stage7" "$CONTENT/home/stage7/.config"
+cp -a "$FETCHED/home/.config" "$CONTENT/home/me/"
+chown -R --reference="$CONTENT/home/me" "$CONTENT/home/me/.config"
 # Steam's client consists of a list with checksums and many packages. Two of them have a
 # small program that gets the others and unpacks them.
 curl -fsSL --retry 3 "$STEAM/steam_client_steamrt64" -o "$FETCHED/steam-list"
@@ -462,32 +371,6 @@ fi
 rm -rf "$FETCHED"/home/Steam/{package/*.zip*,logs,ubuntu12_32/steam-runtime.old}
 # The test does not wait for a newer version.
 echo 'BootStrapperInhibitAll=enable' > "$FETCHED/home/Steam/steam.cfg"
-mv "$FETCHED/home/Steam" "$CONTENT/home/stage7/"
-chown -R --reference="$CONTENT/home/stage7" "$CONTENT/home/stage7/Steam"
-ln -s sbin/init "$CONTENT/init"
-printf 'Hello from the Project Rust ext4 test image.\n' > "$CONTENT/hello.txt"
-chmod 0644 "$CONTENT/hello.txt"
-# Fixed package archive, geometry, UUID and hash seed; not a byte-identical image.
-truncate -s 8G "$WORK/debian.img"
-E2FSPROGS_FAKE_TIME="$SOURCE_DATE_EPOCH" mkfs.ext4 -q -F -b 4096 \
-    -L PA-STAGE7 -U 5041534d-0000-4000-8000-000000000007 \
-    -E hash_seed=5041534d-0000-4000-8000-000000000008,root_owner=0:0 \
-    -d "$CONTENT" "$WORK/debian.img"
-# ext4 root i_links_count is two plus its immediate child directories.
-# mkfs.ext4 creates lost+found itself; all other root directories come from
-# the mmdebstrap tree. Cross-check the on-disk inode against that entry set.
-root_child_dirs="$(find "$CONTENT" -mindepth 1 -maxdepth 1 -type d -printf '.' | wc -c)"
-expected_root_links=$((root_child_dirs + 3))
-root_stat="$(debugfs -R 'stat <2>' "$WORK/debian.img" 2>/dev/null)"
-root_links="$(sed -nE 's/.*Links:[[:space:]]*([0-9]+).*/\1/p' <<< "$root_stat")"
-if [[ ! "$root_links" =~ ^[0-9]+$ || "$root_links" -ne "$expected_root_links" ]]; then
-    printf 'Debian root link count mismatch: debugfs=%s expected=%s (child directories=%s plus lost+found and dot entries)\n' \
-        "${root_links:-missing}" "$expected_root_links" "$root_child_dirs" >&2
-    exit 1
-fi
-chmod 0644 "$WORK/debian.img"
-if [[ -n "${SUDO_UID:-}" && -n "${SUDO_GID:-}" ]]; then
-    chown "$SUDO_UID:$SUDO_GID" "$WORK/debian.img"
-fi
-mv -f "$WORK/debian.img" "$IMAGE"
-printf 'Created %s from %s\n' "$IMAGE" "$SNAPSHOT"
+mv "$FETCHED/home/Steam" "$CONTENT/home/me/"
+chown -R --reference="$CONTENT/home/me" "$CONTENT/home/me/Steam"
+make_image "$CACHE/nvme-ext4-debian.img" 8G PA-STAGE7

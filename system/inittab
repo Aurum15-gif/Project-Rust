@@ -1,0 +1,5 @@
+id:2:initdefault:
+dv:2:wait:/bin/sh /usr/lib/project-rust/devices
+dt:2:once:/bin/sh /usr/lib/project-rust/desktop
+l0:0:wait:/sbin/halt -d -f -p
+l6:6:wait:/sbin/reboot -d -f

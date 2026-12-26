@@ -1,0 +1,4 @@
+# Debian's login programs let the user's programs ask for these priorities, as the package of
+# PipeWire recommends for sound.
+me - rtprio 95
+me - nice -11
